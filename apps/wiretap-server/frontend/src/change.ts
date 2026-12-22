@@ -60,6 +60,16 @@ export const GROUPS: Group[] = [
     ],
   },
   {
+    title: "GVRET",
+    blurb: "Live CAN frames for SavvyCAN and the WireTAP desktop, whose users can also transmit on an active device. The config file says which networks may connect.",
+    fields: [{ key: "gvret.enable", label: "Serve GVRET", kind: "flag" }],
+  },
+  {
+    title: "FrameLink",
+    blurb: "The CAN buses as a FrameLink device's interfaces, for hosts that speak FrameLink protocol 5, which can also transmit on an active device. The config file says which networks may connect.",
+    fields: [{ key: "framelink.enable", label: "Serve FrameLink", kind: "flag" }],
+  },
+  {
     title: "Logging",
     blurb: "How much the daemon writes to its log.",
     fields: [{ key: "logging.level", label: "Log level", kind: "level" }],

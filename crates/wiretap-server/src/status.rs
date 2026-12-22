@@ -15,6 +15,7 @@ pub struct Live {
     /// Each pipeline's database and its counters, once the archives start.
     pub archives: OnceLock<Vec<(String, Arc<Counters>)>>,
     pub gvret_clients: OnceLock<Arc<AtomicUsize>>,
+    pub framelink_clients: OnceLock<Arc<AtomicUsize>>,
     pub ingest_clients: OnceLock<Arc<AtomicUsize>>,
 }
 
@@ -29,6 +30,7 @@ impl Live {
                 .collect(),
             archives: OnceLock::new(),
             gvret_clients: OnceLock::new(),
+            framelink_clients: OnceLock::new(),
             ingest_clients: OnceLock::new(),
         }
     }

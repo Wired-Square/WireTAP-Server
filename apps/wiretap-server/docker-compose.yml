@@ -11,7 +11,7 @@ name: wiretap-server
 services:
   wiretap-server:
     image: ghcr.io/wired-square/wiretap-server:${WIRETAP_SERVER_VERSION:?set it to the version you loaded}
-    # The host's CAN interfaces, and GVRET on its port 23.
+    # The host's CAN interfaces, and GVRET on port 23 and FrameLink on 120 once turned on.
     network_mode: host
     # Never no-new-privileges: it strips the daemon's file capabilities.
     cap_drop: [ALL]

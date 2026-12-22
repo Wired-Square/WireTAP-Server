@@ -1,4 +1,4 @@
-//! CIDR ranges, for the GVRET listener's `allowed_clients`.
+//! CIDR ranges, for the live bridges' `allowed_clients`.
 
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};

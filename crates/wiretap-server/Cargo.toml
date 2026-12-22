@@ -27,6 +27,8 @@ wslib-wiretap-protocol.workspace = true
 # and this crate adapts, which is what will let the desktop adopt them without
 # touching the serde type its frontend reads.
 wslib-can-gvret.workspace = true
+# The FrameLink codec and a device's end of the link.
+wslib-framelink-protocol.workspace = true
 # The CAN frame and the DLC table.
 wslib-can.workspace = true
 # A catalogue's Modbus RTU rules. What it costs the musl binary is recorded in
@@ -68,6 +70,8 @@ wslib-can-socketcan = { workspace = true, features = ["transport"] }
 
 [dev-dependencies]
 wslib-checksum.workspace = true
+# The host's end of the FrameLink link, to drive the listener with.
+wslib-framelink = { version = "0.8.0", registry = "wired-square", default-features = false }
 wslib-service = { workspace = true, features = ["testing"] }
 # The outage drill and the vcan loopback are integration tests, so they link
 # against the crate rather than into it and need their own runtime. `net` and

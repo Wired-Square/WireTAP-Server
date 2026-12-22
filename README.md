@@ -5,10 +5,11 @@ The capture server and database gateway for
 network rather than on your desktop:
 
 - **`wiretap-server`** — captures CAN frames from a Linux host's SocketCAN
-  interfaces, bridges them live to the WireTAP desktop and SavvyCAN over the
-  GVRET protocol, and forwards them to a gateway for archiving. Accepts frames
-  pushed by microcontroller capture devices over a binary TCP protocol, and
-  caches to local disk through a gateway outage.
+  interfaces, forwards them to a gateway for archiving and, when turned on,
+  bridges them live to the WireTAP desktop and SavvyCAN over the GVRET
+  protocol, or to a FrameLink host as a FrameLink device. Accepts frames pushed
+  by microcontroller capture devices over a binary TCP protocol, and caches to
+  local disk through a gateway outage.
 - **`wiretap-backend`** — the gateway. Owns a TimescaleDB and is the only thing
   that talks to it: not the desktop, not capture devices, not the server. Serves
   an HTTP query API, a browser admin interface, and the ingest listener.
@@ -45,7 +46,7 @@ Three ways, each running the same `wiretap-server`:
 Capture two buses, bridge them on the GVRET port, and archive to a gateway:
 
 ```sh
-wiretap-server --iface can0,can1 \
+wiretap-server --iface can0,can1 --gvret-enable \
                --forward-enable --forward-host gateway.local \
                --forward-api-key "$WIRETAP_FORWARD_TOKEN"
 ```
@@ -58,6 +59,9 @@ defaults, which capture `can0` unless a file, `-i` or the UI names devices.
 ```toml
 [server]
 iface = "can0,can1"
+
+[gvret]
+enable = true
 
 [forward]
 enable = true
@@ -80,16 +84,17 @@ A UI on the same host changes settings through the daemon's control socket,
 `$RUNTIME_DIRECTORY/control.sock` (`/run/wiretap-server/control.sock` under the
 packaged unit) or `--control-socket`. The daemon writes them to
 `$STATE_DIRECTORY/ui.toml` (or `--ui-config`), **beneath** the config file and
-the flags: a setting either of those makes, or an environment variable's secret,
-is pinned, and the UI shows where. Only the devices (CAN, and always passive),
-`[forward]`'s gateway, key, database, enable and batching, `[ingest]`'s enable,
-port and token, and the log level can be set this way. Nothing that transmits,
-moves the cache or names the daemon can.
+the flags: a setting either of those makes, or an environment variable's
+secret, is pinned, and the UI shows where. Only the devices (CAN, and always
+passive), `[forward]`'s gateway, key, database, enable and batching,
+`[gvret]`'s and `[framelink]`'s enable, `[ingest]`'s enable, port and token,
+and the log level can be set this way. Nothing that makes a device active, says
+who may connect to GVRET or FrameLink, moves the cache or names the daemon can.
 
 - `GET /v1/status`: the version, uptime, each device's state and frame count,
   the forward link per database (connected, last acknowledgement, frames in the
-  disk cache), the ingest and GVRET clients, and whether a change is being
-  applied: once a `PUT` is accepted, this process answers `true` until it
+  disk cache), the ingest, GVRET and FrameLink clients, and whether a change is
+  being applied: once a `PUT` is accepted, this process answers `true` until it
   executes itself again.
 - `GET /v1/settings`: each such setting's value, source (`default`, `ui`,
   `file`, `env` or `flag`), whether it is pinned and where. A secret is shown
@@ -133,7 +138,8 @@ once `wiretap-can@` has taken over its interface.
 
 `--iface ""` is an ingest-only deployment: no local CAN hardware, just the
 listener and the archive. `--help` lists the rest; the ones worth knowing are
-`--can-fd`, `--ingest-enable`, `--echo-console` and `--test-pattern-enable`.
+`--can-fd`, `--gvret-enable`, `--framelink-enable`, `--ingest-enable`,
+`--echo-console` and `--test-pattern-enable`.
 
 Anything `iface` cannot say is a `[[device]]` table — a serial line tapped for
 Modbus RTU, a CAN bus that must never be transmitted on, a device whose frames
@@ -211,8 +217,17 @@ what is assigned and **Clear** removes it. The **Active** column shows what the
 daemon reports it frames with: `applied`, `pending` until it reconnects and
 takes the new one, `refused` with the reason, or its `local` catalogue.
 
-Port 23 is the GVRET default and needs `CAP_NET_BIND_SERVICE`; the packaged unit
+GVRET is off until `[gvret] enable = true`, `--gvret-enable` or the UI turns it
+on. Port 23 is its default and needs `CAP_NET_BIND_SERVICE`; the packaged unit
 grants it.
+
+FrameLink is off until `[framelink] enable = true`, `--framelink-enable` or the
+UI turns it on, on `[framelink] port` (120, as privileged as 23), GVRET's host
+and GVRET's `allowed_clients`. The daemon is then a FrameLink device named by
+its `daemon_id`, or the host's short name with no `[forward]`, and each CAN
+device is an interface, counted from 0 in order whatever `bus_offset` is. A
+transmit to a passive device is refused as read-only. Only protocol 5 is
+spoken: a host on protocol 4 is refused.
 
 ## Layout
 

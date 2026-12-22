@@ -18,6 +18,8 @@ const SETTINGS: Setting[] = [
   { key: "forward.flush_interval", source: "default", pinned: false, value: 0.5 },
   { key: "forward.batch_size", source: "default", pinned: false, value: 500 },
   { key: "forward.api_key", source: "ui", pinned: false, set: true },
+  { key: "gvret.enable", source: "default", pinned: false, value: false },
+  { key: "framelink.enable", source: "default", pinned: false, value: false },
   { key: "ingest.token", source: "env", pinned: true, where: "env WIRETAP_INGEST_TOKEN", set: true },
   { key: "logging.level", source: "default", pinned: false, value: "INFO" },
 ];
@@ -48,6 +50,15 @@ test("only what changed is sent, typed, and an emptied field goes back to the de
       "logging.level": "DEBUG",
     },
   });
+});
+
+test("a switch is sent only when flipped", () => {
+  for (const key of ["gvret.enable", "framelink.enable"]) {
+    const { draft, devices } = untouched();
+    assert.equal(draft[key], false, `${key} has its switch`);
+    draft[key] = true;
+    assert.deepEqual(changes(SETTINGS, draft, [], devices), { body: { [key]: true } });
+  }
 });
 
 test("a pinned key is never sent, whatever the form holds", () => {

@@ -106,8 +106,8 @@ delete the file and restart. With no device configured the daemon captures
 `can0`, and waits for it while it is absent. Its control socket is in
 `/run/wiretap-server/<uid>`, a 0700 directory. The daemon carries the file
 capabilities `cap_net_raw,cap_net_bind_service+ep`, so it binds GVRET's port
-23 without root; the container must be granted both, and must not run with
-`no-new-privileges`, which strips them.
+23 and FrameLink's 120 without root; the container must be granted both, and
+must not run with `no-new-privileges`, which strips them.
 
 The manifest asks for host networking, so the daemon sees the host's CAN
 interfaces, with `NET_RAW` and `NET_BIND_SERVICE`, which ApplianceOS grants a
@@ -116,7 +116,8 @@ published, and every declared port is held for the clash check, on or off.
 
 | Listener | Port | Binds | What |
 | --- | --- | --- | --- |
-| `gvret` | tcp 23, on | all IPv4 addresses, private, link-local and Tailscale clients only | the daemon's GVRET bridge |
+| `gvret` | tcp 23, off | nothing until turned on, then all IPv4 addresses, private, link-local and Tailscale clients only | the daemon's GVRET bridge |
+| `framelink` | tcp 120, off | as `gvret` | the daemon's CAN buses as a FrameLink device |
 | `gateway` | tcp 8423, on | all IPv4 addresses | the gateway's HTTP API and admin UI, for the desktop |
 | `ingest` | tcp 9323, on | all IPv4 addresses | the gateway's ingest, for this daemon and daemons elsewhere |
 | `device-push` | tcp 9324, off | nothing until turned on | the daemon's listener for devices that push frames |

@@ -39,6 +39,7 @@ wslib-wiretap-gateway = { version = "0.3.0", registry = "wired-square" }
 wslib-can = { version = "0.2.0", registry = "wired-square" }
 wslib-can-gvret = { version = "0.2.0", registry = "wired-square" }
 wslib-can-socketcan = { version = "0.2.1", registry = "wired-square" }
+wslib-framelink-protocol = { version = "0.3.0", registry = "wired-square", features = ["device"] }
 wslib-checksum = { version = "0.1.1", registry = "wired-square" }
 wslib-modbus = { version = "0.3.1", registry = "wired-square", default-features = false }
 wslib-serial = { version = "0.2.1", registry = "wired-square" }
@@ -85,7 +86,7 @@ bytes = "1.5.0"
 hex = "0.4"
 # A database archive's compression: gzip, which a browser can also read with
 # its own DecompressionStream, and pure Rust behind the default backend.
-flate2 = "1.0.2"
+flate2 = "1.1.2"
 
 # --- hashing and secrets ---
 # sha2 hashes API keys at rest.

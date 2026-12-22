@@ -1945,6 +1945,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3641d5bbb5349a79e1020a242d251efbc546ad8048d133958323ce9c40a9c9c"
 dependencies = [
  "indexmap",
+ "serde_core",
+ "serde_spanned",
  "toml_datetime",
  "toml_parser",
  "toml_writer",
@@ -2510,6 +2512,8 @@ dependencies = [
  "wslib-checksum",
  "wslib-error",
  "wslib-file-atomic",
+ "wslib-framelink",
+ "wslib-framelink-protocol",
  "wslib-modbus",
  "wslib-secret",
  "wslib-serial",
@@ -2609,6 +2613,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "wslib-can-bus"
+version = "0.3.1"
+source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
+checksum = "60b462c588b937bf92e35811a4f02086af881031cd6989353260c3482db251d1"
+
+[[package]]
 name = "wslib-can-gvret"
 version = "0.2.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
@@ -2653,6 +2663,57 @@ checksum = "4124db76eed30ad7769eabeec647d3a1d96f01930c81aeb7ba9a746824046306"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "wslib-framelink"
+version = "0.8.0"
+source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
+checksum = "22d7f938712bad474dadca7f61ad24f50579694eeac955e3c5869a84b5b9dccc"
+dependencies = [
+ "serde",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "wslib-can-bus",
+ "wslib-framelink-board",
+ "wslib-framelink-protocol",
+ "wslib-framing",
+]
+
+[[package]]
+name = "wslib-framelink-board"
+version = "0.4.0"
+source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
+checksum = "19c54050796abc117a11f1f21487cb6c8318fe99bedfafb7bcb8863fa3db3e73"
+dependencies = [
+ "flate2",
+ "serde",
+ "thiserror",
+ "toml_edit",
+ "wslib-framelink-protocol",
+]
+
+[[package]]
+name = "wslib-framelink-protocol"
+version = "0.3.0"
+source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
+checksum = "91a3ee6430967622b6c4ed05e6d70fd23464e33e088814b3148a4e66e44edbbe"
+dependencies = [
+ "serde",
+ "thiserror",
+ "wslib-can",
+ "wslib-checksum",
+ "wslib-framing",
+]
+
+[[package]]
+name = "wslib-framing"
+version = "0.1.0"
+source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
+checksum = "51892e66a754dd106c56f7593c65be6904e68e47410813ccf7f1d2c096f92832"
+dependencies = [
+ "thiserror",
 ]
 
 [[package]]

@@ -7,6 +7,14 @@ All notable changes to this project are documented here. Entries go under
 
 ### Added
 
+- **The capture daemon can serve its CAN buses as a FrameLink device.** Off by
+  default: `[framelink] enable = true`, `--framelink-enable` or the web UI's
+  "Serve FrameLink" turns it on, on tcp 120 (`[framelink] port`,
+  `--framelink-port`), with GVRET's host and `allowed_clients`. A host streams
+  each bus, with its filters applied and the capture's own timestamps, and
+  transmits on active ones. Interfaces count from 0 whatever `bus_offset` is.
+  Protocol 5 only. `/v1/status` gains `framelink`, and both apps' manifests
+  declare it, off.
 - **Reads take a bus.** `inventory` takes `?bus=`, and `payloads` and every
   `/query/*` body take `"bus"`, reading only that bus's frames, and each answer
   echoes the bus back (a query's in its `stats`). Without it every answer is
@@ -47,6 +55,15 @@ All notable changes to this project are documented here. Entries go under
 
 ### Changed
 
+- **GVRET is off by default.** The daemon always served it; now it is turned on
+  by `[gvret] enable = true`, `--gvret-enable`, or the web UI's "Serve GVRET"
+  under Capture, Settings. **After upgrading, SavvyCAN and the WireTAP desktop
+  cannot connect until it is on**: add `[gvret]` and `enable = true` to
+  `/etc/wiretap-server/wiretap-server.toml`, or turn it on in the UI. Its
+  address and `allowed_clients` stay in `[server]`, and both apps' manifests
+  declare it off. With it off the daemon captures, forwards and takes device
+  push as before; with no gateway either, it starts and warns that frames go
+  nowhere.
 - **The Capture and Gateway screens share one layout.** A field or an empty
   list standing alone in a section keeps the same space below it as one in a
   form, a note under a table is as wide as a section's blurb, and a Capture

@@ -11,26 +11,26 @@
 //! subscription, the frames it missed are counted and logged, and the capture
 //! side never waits for it.
 
-use std::collections::HashSet;
 use std::io;
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpStream;
 use tokio::sync::{broadcast, mpsc};
 use tracing::{info, warn};
 use wiretap_model::{CanSample, Sample, SourceId};
+use wslib_can::CanFrame;
 use wslib_can_gvret::{
     encode_canbus_params, encode_dev_info, encode_frame_into, encode_keepalive, encode_num_buses,
     encode_timebase, ClientCommand, Decoder, MAX_FRAME_BYTES,
 };
 
 use crate::cidr::Cidr;
+use crate::listener::Listener;
 use crate::source::Transmit;
-use crate::status::Connected;
 
 /// One read of a client's command stream, as the Python's `recv(4096)`.
 const READ_BUF: usize = 4096;
@@ -42,14 +42,6 @@ const READ_BUF: usize = 4096;
 /// last being written leaves as one `write`. The cap only bounds the buffer —
 /// whatever is ready goes out immediately, so it costs no latency.
 const WRITE_COALESCE: usize = 8 * 1024;
-
-/// How long to wait after a failed `accept` before trying again, so a
-/// process-wide file-descriptor exhaustion cannot become a spin.
-const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
-
-/// Refused addresses remembered so each is logged once; a scan from more is
-/// forgotten and logged again rather than held without bound.
-const REFUSED_REMEMBERED: usize = 1024;
 
 /// What every client is told about the buses this server exposes.
 #[derive(Debug)]
@@ -85,12 +77,10 @@ impl BusInfo {
 
 /// The listening socket, and everything a client task is given at accept.
 pub struct Server {
-    listener: TcpListener,
-    allowed: Vec<Cidr>,
+    listener: Listener,
     buses: Arc<BusInfo>,
     frames: broadcast::Sender<Arc<Sample>>,
     transmits: mpsc::Sender<Transmit>,
-    clients: Arc<AtomicUsize>,
 }
 
 impl Server {
@@ -106,62 +96,31 @@ impl Server {
         transmits: mpsc::Sender<Transmit>,
     ) -> io::Result<Self> {
         Ok(Self {
-            listener: TcpListener::bind((host, port)).await?,
-            allowed,
+            listener: Listener::bind("Client", host, port, allowed).await?,
             buses,
             frames,
             transmits,
-            clients: Arc::default(),
         })
     }
 
-    /// How many clients are connected, as it changes.
     pub fn clients(&self) -> Arc<AtomicUsize> {
-        Arc::clone(&self.clients)
+        self.listener.clients()
     }
 
-    /// The address actually bound, which is how a test finds the port it was
-    /// given after asking for 0.
     pub fn local_addr(&self) -> io::Result<SocketAddr> {
         self.listener.local_addr()
     }
 
     /// Accept forever, one task per allowed client.
-    pub async fn run(self) {
-        let mut refused = HashSet::<IpAddr>::new();
+    pub async fn run(mut self) {
         loop {
-            let (stream, peer) = match self.listener.accept().await {
-                Ok(accepted) => accepted,
-                // A client that vanished between the SYN and the accept, or a
-                // file-descriptor limit, must not take the capture down with
-                // it — which is what the Python's unguarded accept did.
-                Err(e) => {
-                    warn!("accept failed: {e}");
-                    tokio::time::sleep(ACCEPT_BACKOFF).await;
-                    continue;
-                }
-            };
-            if !self.allowed.iter().any(|n| n.contains(peer.ip())) {
-                if refused.len() == REFUSED_REMEMBERED {
-                    refused.clear();
-                }
-                if refused.insert(peer.ip()) {
-                    warn!(
-                        "Client {peer} refused: not in allowed_clients; \
-                         further attempts from it are not logged"
-                    );
-                }
-                continue;
-            }
-            info!("Client {peer} connected");
-
+            let (stream, peer, connected) = self.listener.accept().await;
             let client = Client {
                 peer,
                 t0: Instant::now(),
                 buses: self.buses.clone(),
                 transmits: self.transmits.clone(),
             };
-            let connected = Connected::new(&self.clients);
             let frames = self.frames.subscribe();
             tokio::spawn(async move {
                 client.serve(stream, frames).await;
@@ -250,9 +209,8 @@ impl Client {
                 }
                 let queued = self.transmits.try_send(Transmit {
                     bus: SourceId(bus),
-                    arb_id,
-                    extended,
-                    data,
+                    // Classic: an `F1 00` has no FD flag to ask with.
+                    frame: CanFrame::data(0, arb_id, extended, false, false, data),
                 });
                 // Not `send().await`: a wedged bus must not also stop this
                 // client being read from, which would cost it received frames
@@ -342,6 +300,7 @@ fn encode(out: &mut Vec<u8>, s: &CanSample, t0: Instant) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
     use wiretap_model::Direction;
     use wslib_can_gvret::SYNC;
 
@@ -531,9 +490,7 @@ mod tests {
             got,
             Transmit {
                 bus: SourceId(1),
-                arb_id: 0x123,
-                extended: false,
-                data: vec![0xAA, 0xBB, 0xCC],
+                frame: CanFrame::data(0, 0x123, false, false, false, vec![0xAA, 0xBB, 0xCC]),
             }
         );
     }
@@ -566,7 +523,10 @@ mod tests {
             .await
             .expect("the valid transmit was forwarded in time")
             .expect("the channel is open");
-        assert_eq!((got.arb_id, got.data), (0x124, (0..8).collect()));
+        assert_eq!(
+            (got.frame.arb_id, got.frame.data),
+            (0x124, (0..8).collect())
+        );
     }
 
     /// The behaviour the whole fan-out exists for: frames a client could not

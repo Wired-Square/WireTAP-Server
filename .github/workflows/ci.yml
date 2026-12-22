@@ -230,7 +230,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/state"
           STATE_DIRECTORY="$RUNNER_TEMP/state" target/debug/wiretap-server \
-            -i vcan0 --port 2323 --echo-console \
+            -i vcan0 --gvret-enable --port 2323 --echo-console \
             --forward-enable --forward-host 127.0.0.1 --forward-port 9323 \
             --forward-api-key "$WIRETAP_ADMIN_KEY" --forward-database "$CAPTURE_DB" \
             --pg-flush-interval 0.2 --stats-interval 0 &
