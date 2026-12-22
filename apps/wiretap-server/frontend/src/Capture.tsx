@@ -158,6 +158,7 @@ function Overview(props: { status: Status; onView: (id: string) => void }) {
         >
           <Listener name="Device push" on={s().ingest.enabled} at={s().ingest.listen} clients={s().ingest.clients} />
           <Listener name="GVRET" on={s().gvret.enabled} at={s().gvret.listen} clients={s().gvret.clients} />
+          <Listener name="FrameLink" on={s().framelink.enabled} at={s().framelink.listen} clients={s().framelink.clients} />
         </Table>
       </Section>
     </>

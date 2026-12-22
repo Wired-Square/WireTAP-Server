@@ -15,7 +15,7 @@ use clap::{CommandFactory, FromArgMatches, Parser};
 #[derive(Debug, Clone, Parser)]
 #[command(
     name = "wiretap-server",
-    about = "SocketCAN to TCP GVRET bridge, forwarding captures to a WireTAP gateway",
+    about = "SocketCAN to TCP bridge over GVRET and FrameLink, forwarding captures to a WireTAP gateway",
     version = crate::VERSION
 )]
 pub struct Cli {
@@ -29,7 +29,15 @@ pub struct Cli {
     #[arg(long)]
     pub gvret_enable: bool,
 
-    /// GVRET listen address.
+    /// Serve the CAN buses as a FrameLink device's interfaces.
+    #[arg(long)]
+    pub framelink_enable: bool,
+
+    /// FrameLink listen port. 120 needs CAP_NET_BIND_SERVICE.
+    #[arg(long, default_value_t = 120)]
+    pub framelink_port: u16,
+
+    /// GVRET and FrameLink listen address.
     #[arg(long, default_value = "0.0.0.0")]
     pub host: String,
 
@@ -37,7 +45,7 @@ pub struct Cli {
     #[arg(short, long, default_value_t = 23)]
     pub port: u16,
 
-    /// Networks allowed to connect to GVRET, as comma-separated CIDR ranges.
+    /// Networks allowed to connect to GVRET and FrameLink, as comma-separated CIDR ranges.
     /// Default: loopback only.
     #[arg(long)]
     pub allowed_clients: Option<String>,
@@ -243,6 +251,8 @@ mod tests {
             !c.gvret_enable,
             "the one departure: the Python always served"
         );
+        assert!(!c.framelink_enable);
+        assert_eq!(c.framelink_port, 120);
         assert_eq!(c.bus_offset, 0);
         assert_eq!(c.default_dir, "rx");
         assert!(!c.can_fd);

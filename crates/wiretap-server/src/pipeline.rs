@@ -1,5 +1,5 @@
 //! The running server: the archives, the SocketCAN readers, the serial taps,
-//! the GVRET listener, and the fan-out between them.
+//! the GVRET and FrameLink listeners, and the fan-out between them.
 //!
 //! Only the device half is Linux-only, and it is marked as such. Everything
 //! else — the archives, the ingest listener, the shutdown — runs anywhere,
@@ -30,7 +30,7 @@ use tracing::{error, warn};
 #[cfg(target_os = "linux")]
 use wiretap_model::{Direction, Sample, SourceId};
 #[cfg(target_os = "linux")]
-use wslib_can::{self as can, CanError, CanEvent, CanFrame, CanTask, CanWriter};
+use wslib_can::{self as can, CanError, CanEvent, CanTask, CanWriter};
 #[cfg(target_os = "linux")]
 use wslib_error::Chain;
 use wslib_service::Stop;
@@ -42,6 +42,8 @@ use crate::catalogues::Catalogues;
 #[cfg(target_os = "linux")]
 use crate::console;
 use crate::control::Control;
+#[cfg(target_os = "linux")]
+use crate::framelink;
 #[cfg(target_os = "linux")]
 use crate::gvret;
 use crate::ingest;
@@ -57,7 +59,7 @@ use crate::status::Live;
 use crate::testpattern;
 
 #[cfg(target_os = "linux")]
-/// Frames held for a GVRET client that is behind.
+/// Frames held for a GVRET or FrameLink client that is behind.
 ///
 /// At the ~15k frames a second a busy 1 Mbit/s bus produces, this is about 70
 /// ms of grace before a stalled client starts losing frames — long enough to
@@ -66,7 +68,7 @@ use crate::testpattern;
 const FRAME_BACKLOG: usize = 1024;
 
 #[cfg(target_os = "linux")]
-/// Transmits queued for the bus. Small on purpose: a GVRET client transmits
+/// Transmits queued for the bus. Small on purpose: a client transmits
 /// occasionally, so a backlog here means the bus or the interface is already
 /// in trouble and the useful answer is to say so.
 const TRANSMIT_QUEUE: usize = 64;
@@ -231,7 +233,7 @@ pub async fn run(
 
     let mut readers = JoinSet::new();
     if settings.devices.is_empty() {
-        // No local hardware, so no sockets, no lines and no GVRET listener.
+        // No local hardware, so no sockets, no lines and no live bridge.
         info!("No devices configured; running ingest-only");
     } else {
         start_devices(settings, &live, &archives, &catalogues, &mut readers).await?;
@@ -271,7 +273,7 @@ pub async fn run(
 #[cfg(target_os = "linux")]
 /// Open every device, and start what reads them.
 ///
-/// One broadcast for all of them: the GVRET bridge takes the CAN frames off
+/// One broadcast for all of them: the live bridges take the CAN frames off
 /// it and the console echo takes everything.
 async fn start_devices(
     settings: &Settings,
@@ -345,9 +347,10 @@ struct Opened {
 }
 
 #[cfg(target_os = "linux")]
-/// Open the CAN interfaces, feed the archive, and serve GVRET where it is on.
+/// Open the CAN interfaces, feed the archive, and serve GVRET and FrameLink
+/// where they are on.
 ///
-/// Sockets first, then the listener, then the banner — the order the Python
+/// Sockets first, then the listeners, then the banner — the order the Python
 /// used, so a permission problem is reported before anything claims to be
 /// listening.
 async fn start_capture(
@@ -380,16 +383,16 @@ async fn start_capture(
         bus_count(opened.len(), settings.bus_offset),
         rates.iter().map(|r| r.nominal),
     ));
+    let (transmits, transmit_queue) = mpsc::channel(TRANSMIT_QUEUE);
     let gvret = if settings.gvret {
         let addr = format!("{}:{}", settings.host, settings.port);
-        let (transmits, transmit_queue) = mpsc::channel(TRANSMIT_QUEUE);
         let listener = gvret::Server::bind(
             &settings.host,
             settings.port,
             settings.allowed_clients.clone(),
             buses.clone(),
             frames.clone(),
-            transmits,
+            transmits.clone(),
         )
         .await
         .map_err(|err| RunError::Bind {
@@ -403,7 +406,29 @@ async fn start_capture(
             "GVRET"
         };
         info!("Listening on {addr}  mode={mode}");
-        Some((listener, transmit_queue))
+        Some(listener)
+    } else {
+        None
+    };
+    let framelink = if settings.framelink {
+        let addr = format!("{}:{}", settings.host, settings.framelink_port);
+        let listener = framelink::Server::bind(
+            &settings.host,
+            settings.framelink_port,
+            settings.allowed_clients.clone(),
+            opened.iter().map(|o| o.device.clone()).collect(),
+            settings.framelink_device_id(),
+            frames.clone(),
+            transmits,
+        )
+        .await
+        .map_err(|err| RunError::Bind {
+            addr: addr.clone(),
+            err,
+        })?;
+        let _ = live.framelink_clients.set(listener.clients());
+        info!("Listening on {addr}  mode=FrameLink");
+        Some(listener)
     } else {
         None
     };
@@ -448,8 +473,13 @@ async fn start_capture(
             ));
         }
     }
-    if let Some((listener, transmit_queue)) = gvret {
+    if gvret.is_some() || framelink.is_some() {
         tokio::spawn(transmit_loop(opened, settings.bus_offset, transmit_queue));
+    }
+    if let Some(listener) = gvret {
+        tokio::spawn(listener.run());
+    }
+    if let Some(listener) = framelink {
         tokio::spawn(listener.run());
     }
     Ok(())
@@ -546,7 +576,7 @@ async fn read_loop(
                 }
                 for read in reads {
                     // An own transmit goes to the archive alone: broadcast, it
-                    // would echo to every GVRET client, and a Test Pattern
+                    // would echo to every live client, and a Test Pattern
                     // responder would hear its own replies.
                     let own = read.direction == can::Direction::Tx;
                     let sample = socketcan::sample(read, bus, dir);
@@ -627,7 +657,7 @@ fn publish(sample: Sample, archive: Option<&Archive>, frames: &broadcast::Sender
 }
 
 #[cfg(target_os = "linux")]
-/// Put what GVRET clients ask for onto the bus they named.
+/// Put what live clients ask for onto the bus they named.
 async fn transmit_loop(opened: Vec<Opened>, bus_offset: u8, mut queue: mpsc::Receiver<Transmit>) {
     while let Some(t) = queue.recv().await {
         // A bus this server does not have is dropped in silence, as the Python
@@ -644,10 +674,7 @@ async fn transmit_loop(opened: Vec<Opened>, bus_offset: u8, mut queue: mpsc::Rec
             );
             continue;
         }
-        // Classic: a GVRET `F1 00` carries no FD flag, so a client cannot ask
-        // for one. The Test Pattern responder owns the FD path.
-        let frame = CanFrame::data(0, t.arb_id, t.extended, false, false, t.data);
-        match async { o.writer.send_when_ready(frame).await?.await }.await {
+        match async { o.writer.send_when_ready(t.frame).await?.await }.await {
             Ok(Ok(())) => {}
             Ok(Err(e)) => warn!("transmit on bus {} failed: {}", t.bus.0, Chain::new(&e)),
             Err(refused) => warn!("transmit on bus {} refused: {refused}", t.bus.0),
@@ -658,6 +685,8 @@ async fn transmit_loop(opened: Vec<Opened>, bus_offset: u8, mut queue: mpsc::Rec
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    use crate::source::system_time_to_us;
     use clap::Parser;
 
     fn test_pattern_log(args: &[&str], toml: Option<&str>) -> Vec<String> {
@@ -768,9 +797,7 @@ mod tests {
         for arb_id in [0x100, 0x200] {
             let transmit = Transmit {
                 bus: SourceId(0),
-                arb_id,
-                extended: false,
-                data: vec![1],
+                frame: wslib_can::CanFrame::data(0, arb_id, false, false, false, vec![1]),
             };
             transmits.send(transmit).await.unwrap();
         }
@@ -790,6 +817,102 @@ mod tests {
             }
         };
         assert_eq!(reads[0].frame.arb_id, 0x200);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_framelink_host_reads_the_bus_and_writes_it_and_hears_no_echo() {
+        use std::time::{Duration, SystemTime};
+        use wslib_can::{CanFrame, CanOptions};
+        use wslib_framelink::FrameLinkSession;
+        use wslib_framelink_protocol::frame_def::CAN_FLAG_EXTENDED;
+        use wslib_framelink_protocol::stream::{build_frame_tx, FrameMetadata};
+
+        const PROMPTLY: Duration = Duration::from_secs(5);
+        let bus = wslib_can::loopback::LoopbackBus::default();
+        let mut far_end = bus.port().open(CanOptions::default()).await.unwrap();
+        let mut options = CanOptions::default();
+        options.own_frames = true;
+        let task = bus.port().open(options).await.unwrap();
+
+        let device = Device {
+            bus: SourceId(4),
+            ..Device::can("can0", false, "")
+        };
+        let (frames, _) = broadcast::channel(FRAME_BACKLOG);
+        let (transmits, queue) = mpsc::channel(TRANSMIT_QUEUE);
+        let server = framelink::Server::bind(
+            "127.0.0.1",
+            0,
+            crate::cidr::Cidr::LOOPBACK.to_vec(),
+            vec![device.clone()],
+            None,
+            frames.clone(),
+            transmits,
+        )
+        .await
+        .unwrap();
+        let addr = server.local_addr().unwrap();
+        tokio::spawn(server.run());
+        let opened = Opened {
+            device,
+            writer: task.writer(),
+            archive: None,
+        };
+        tokio::spawn(transmit_loop(vec![opened], 4, queue));
+        tokio::spawn(read_loop(
+            (task, Arc::default()),
+            (Arc::new(gvret::BusInfo::new(5, [500_000])), 0),
+            "can0".into(),
+            SourceId(4),
+            Direction::Rx,
+            frames,
+            None,
+        ));
+
+        let exchange = async {
+            let host = FrameLinkSession::connect(addr).await.unwrap();
+            host.start_stream(0).await.unwrap();
+
+            let metadata = FrameMetadata::Can {
+                can_id: 0x321,
+                dlc: 2,
+                flags: 0,
+            };
+            host.transmit(&build_frame_tx(0, &metadata, &[0xC0, 0xDE]))
+                .await
+                .unwrap();
+            let sent = loop {
+                if let CanEvent::Read(reads) = far_end.next_event().await.unwrap() {
+                    break reads[0].frame.clone();
+                }
+            };
+            assert_eq!((sent.arb_id, sent.data), (0x321, vec![0xC0, 0xDE]));
+
+            let before = system_time_to_us(SystemTime::now()) as u64;
+            let frame = CanFrame::data(0, 0x18AB_CDEF, true, false, false, vec![1, 2, 3]);
+            let written = far_end.writer().send_when_ready(frame).await.unwrap();
+            written.await.unwrap().unwrap();
+            let got = host.recv_stream_frame().await.unwrap();
+            assert_eq!(
+                (got.iface_index, got.metadata, got.data),
+                (
+                    0,
+                    FrameMetadata::Can {
+                        can_id: 0x18AB_CDEF,
+                        dlc: 3,
+                        flags: CAN_FLAG_EXTENDED
+                    },
+                    vec![1, 2, 3]
+                ),
+                "the first frame it hears is the bus's, not its own"
+            );
+            let age = got.timestamp_us.abs_diff(before);
+            assert!(age < 5_000_000, "the capture's epoch time: {age} us off");
+        };
+        tokio::time::timeout(PROMPTLY, exchange)
+            .await
+            .expect("in time");
     }
 
     #[test]

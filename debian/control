@@ -24,7 +24,8 @@ Suggests: can-utils
 Description: captures CAN bus traffic and archives it to a WireTAP gateway
  wiretap-server reads frames from a Linux host's SocketCAN interfaces and
  forwards them to a WireTAP gateway for archiving. Turned on, a GVRET listener
- bridges them live to the WireTAP desktop application and SavvyCAN. It also
+ bridges them live to the WireTAP desktop application and SavvyCAN, and a
+ FrameLink listener serves them to FrameLink hosts as a device would. It also
  accepts frames pushed by microcontroller capture devices over a binary
  protocol, so a host with no CAN hardware of its own can still be the
  collection point for several that have.

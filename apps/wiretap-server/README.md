@@ -193,17 +193,17 @@ first. If either exits on its own, the other is stopped and the container
 exits 1.
 
 It runs as any uid in group 0. The daemon carries the file capabilities
-`cap_net_raw,cap_net_bind_service+ep`, so it binds GVRET's port 23 without
-root; the container must be granted both, and must not run with
-`no-new-privileges`, which strips them. Both control sockets go in
+`cap_net_raw,cap_net_bind_service+ep`, so it binds GVRET's port 23 and
+FrameLink's 120 without root; the container must be granted both, and must not
+run with `no-new-privileges`, which strips them. Both control sockets go in
 `/run/wiretap-server/<uid>`, a 0700 directory: under `<uid>:0` the sockets'
 group is every process's, so the directory is the boundary. Everything
 persistent is under `/data`, the only volume: the daemon's `ui.toml` and disk
 cache, the UI's database, and in standalone mode its certificate.
 `/etc/wiretap-server/wiretap-server.toml` in the image sets the device-push
-listener's port to 9324, so a UI shows it as fixed, and lets GVRET clients
-connect from private, link-local and Tailscale networks, where the daemon
-alone allows loopback only.
+listener's port to 9324, so a UI shows it as fixed, and lets GVRET and
+FrameLink clients connect from private, link-local and Tailscale networks,
+where the daemon alone allows loopback only.
 
 **On ApplianceOS** the manifest asks for host networking, so the daemon sees
 the host's CAN interfaces, with `NET_RAW` and `NET_BIND_SERVICE`. When the
@@ -211,14 +211,14 @@ console mounts its socket directory at `/run/appliance`, the UI serves the
 console on `app.sock` under `/apps/wiretap-server/`, which is also where
 ApplianceOS probes `healthz`. Under host networking a listener is a
 declaration only: ApplianceOS publishes nothing, and holds every declared
-port for clash checks whether it is on or off. So GVRET is declared on tcp 23
-and the device-push listener on tcp 9324, both off. Each stays off until the UI
-or a config file turns it on.
+port for clash checks whether it is on or off. So GVRET is declared on tcp 23,
+FrameLink on tcp 120 and the device-push listener on tcp 9324, all off. Each
+stays off until the UI or a config file turns it on.
 
 Don't install this app on a box that runs the
 [wiretap-gateway app](../wiretap-gateway/README.md): that app captures too, and
-both declare GVRET on tcp 23 and device push on tcp 9324. This one is for
-capturing on another box and forwarding to a gateway.
+both declare GVRET on tcp 23, FrameLink on tcp 120 and device push on tcp 9324.
+This one is for capturing on another box and forwarding to a gateway.
 
 Without `/run/appliance` the UI serves its own HTTPS on 8443, and the image's
 `HEALTHCHECK` asks it for `/healthz`.

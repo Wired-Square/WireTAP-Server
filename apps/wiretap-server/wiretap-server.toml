@@ -2,8 +2,8 @@
 # Mount a file over /etc/wiretap-server/wiretap-server.toml to replace them.
 
 [server]
-# Who may connect to GVRET once the UI turns it on: private, link-local and
-# Tailscale networks. The daemon's own default is loopback only, and on
+# Who may connect to GVRET and FrameLink once the UI turns them on: private,
+# link-local and Tailscale networks. The daemon's own default is loopback only, and on
 # ApplianceOS nothing else can widen it.
 allowed_clients = [
     "127.0.0.0/8", "::1/128",

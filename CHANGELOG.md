@@ -7,6 +7,14 @@ All notable changes to this project are documented here. Entries go under
 
 ### Added
 
+- **The capture daemon can serve its CAN buses as a FrameLink device.** Off by
+  default: `[framelink] enable = true`, `--framelink-enable` or the web UI's
+  "Serve FrameLink" turns it on, on tcp 120 (`[framelink] port`,
+  `--framelink-port`), with GVRET's host and `allowed_clients`. A host streams
+  each bus, with its filters applied and the capture's own timestamps, and
+  transmits on active ones. Interfaces count from 0 whatever `bus_offset` is.
+  Protocol 5 only. `/v1/status` gains `framelink`, and both apps' manifests
+  declare it, off.
 - **Reads take a bus.** `inventory` takes `?bus=`, and `payloads` and every
   `/query/*` body take `"bus"`, reading only that bus's frames, and each answer
   echoes the bus back (a query's in its `stats`). Without it every answer is

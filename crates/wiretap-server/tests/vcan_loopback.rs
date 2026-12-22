@@ -54,6 +54,8 @@ use wiretap_server::settings::{
 use wiretap_server::source::{socketcan as server_can, system_time_to_us, Bitrates};
 use wiretap_server::ui::Source;
 use wslib_can::{CanEvent, CanRead, CanTask};
+use wslib_framelink::FrameLinkSession;
+use wslib_framelink_protocol::stream::{build_frame_tx, FrameMetadata};
 use wslib_secret::Secret;
 use wslib_wiretap_protocol::testpattern::{
     encode, sweep_payload, Command, Flags, Message, ID_CONTROL, SWEEP_ECHO_BASE, SWEEP_REQUEST_BASE,
@@ -136,6 +138,8 @@ fn settings(iface: &str, port: u16, test_pattern: Option<TestPattern>) -> Settin
     Settings {
         devices: vec![Device::can(iface, false, "")],
         gvret: true,
+        framelink: false,
+        framelink_port: 0,
         host: "127.0.0.1".to_string(),
         port,
         allowed_clients: Cidr::LOOPBACK.to_vec(),
@@ -354,6 +358,62 @@ async fn the_pipeline_bridges_the_bus_to_a_gvret_client_and_back() {
     assert_eq!(sent.data(), [0xC0, 0xDE]);
 }
 
+/// The same daemon as a FrameLink device, with GVRET off: the real host side
+/// streams the bus and writes to it.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a vcan interface; see the module docs"]
+async fn the_pipeline_is_a_framelink_device_with_gvret_off() {
+    let bus = Bus::open();
+    let mut settings = settings(&iface(), free_port().await, None);
+    settings.gvret = false;
+    settings.framelink = true;
+    settings.framelink_port = free_port().await;
+    let (gvret, framelink) = (settings.port, settings.framelink_port);
+    let mut server = tokio::spawn(async move {
+        let (stop, _manager) = wslib_service::testing::stop();
+        pipeline::run(&settings, None, stop).await
+    });
+    tokio::select! {
+        stopped = &mut server => panic!("the server stopped before listening: {stopped:?}"),
+        _ = connect(framelink) => {}
+    }
+
+    let exchange = async {
+        let host = FrameLinkSession::connect(([127, 0, 0, 1], framelink).into())
+            .await
+            .expect("connect");
+        // An answer is also the proof the reader is open, as GVRET's is.
+        host.start_stream(0).await.expect("the stream starts");
+
+        let before = system_time_to_us(SystemTime::now()) as u64;
+        bus.send(CanFrame::new(standard(0x2A4), &[0x11, 0x22]).expect("a frame"))
+            .await;
+        let frame = host.recv_stream_frame().await.expect("a frame");
+        let can = |can_id| FrameMetadata::Can {
+            can_id,
+            dlc: 2,
+            flags: 0,
+        };
+        assert_eq!((frame.iface_index, frame.metadata), (0, can(0x2A4)));
+        assert_eq!(frame.data, [0x11, 0x22]);
+        assert!(
+            (before..before + 60_000_000).contains(&frame.timestamp_us),
+            "stamped by the kernel: {} against {before}",
+            frame.timestamp_us
+        );
+
+        host.transmit(&build_frame_tx(0, &can(0x322), &[0xC0, 0xDE]))
+            .await
+            .expect("accepted");
+        let sent = bus.next().await;
+        assert_eq!((sent.raw_id(), sent.data()), (0x322, &[0xC0, 0xDE][..]));
+    };
+    tokio::time::timeout(PATIENCE, exchange)
+        .await
+        .expect("in time");
+    assert!(TcpStream::connect(("127.0.0.1", gvret)).await.is_err());
+}
+
 /// A GVRET client's frame, as the kernel hands it back: archived once as `tx`,
 /// and never broadcast, which would echo it to the client that sent it.
 ///
@@ -490,7 +550,7 @@ async fn connect(port: u16) -> TcpStream {
     };
     tokio::time::timeout(PATIENCE, dial)
         .await
-        .expect("the GVRET listener came up")
+        .expect("the listener came up")
 }
 
 async fn read_exactly(stream: &mut TcpStream, n: usize) -> Vec<u8> {

@@ -220,6 +220,11 @@ impl State {
                 "listen": format!("{}:{}", s.host, s.port),
                 "clients": clients(&live.gvret_clients),
             },
+            "framelink": {
+                "enabled": s.serves_framelink(),
+                "listen": format!("{}:{}", s.host, s.framelink_port),
+                "clients": clients(&live.framelink_clients),
+            },
             "warnings": self.control.warnings,
         })
     }
@@ -453,6 +458,7 @@ mod tests {
             json!({"forward.cache_path": "/elsewhere/cache.db"}),
             json!({"test_pattern.enable": true}),
             json!({"server.port": 2323}),
+            json!({"framelink.port": 1200}),
             json!({"server.allowed_clients": ["0.0.0.0/0"]}),
             json!({"forward.port": "eighty"}),
             json!({"devices": [{"interface": "can0", "mode": "active"}]}),
@@ -491,21 +497,26 @@ mod tests {
         assert_eq!(s.devices[0].mode, crate::settings::Mode::Passive);
     }
 
-    /// Off Linux no device can start, so there is no GVRET to turn on.
+    /// Off Linux no device can start, so there is no live bridge to turn on.
     #[cfg(target_os = "linux")]
     #[test]
-    fn gvret_is_turned_on_only_where_its_port_is_free() {
-        let taken = TcpListener::bind("0.0.0.0:0").unwrap();
-        let port = taken.local_addr().unwrap().port().to_string();
-        let r = rig("put-gvret", &["-p", &port], None);
-        let on = json!({"gvret.enable": true});
-        let (status, body) = r.refused(on.clone());
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert!(body["error"].as_str().unwrap().contains(&port), "{body}");
+    fn a_live_bridge_is_turned_on_only_where_its_port_is_free() {
+        for (section, port_flag) in [("gvret", "--port"), ("framelink", "--framelink-port")] {
+            let taken = TcpListener::bind("0.0.0.0:0").unwrap();
+            let port = taken.local_addr().unwrap().port().to_string();
+            let r = rig(&format!("put-{section}"), &[port_flag, &port], None);
+            let key = format!("{section}.enable");
+            let on = json!({ key.as_str(): true });
+            let (status, body) = r.refused(on.clone());
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert!(body["error"].as_str().unwrap().contains(&port), "{body}");
 
-        drop(taken);
-        r.put(on).unwrap();
-        assert_eq!(ui::load(&r.ui()).unwrap().gvret.enable, Some(true));
+            drop(taken);
+            r.put(on).unwrap();
+            let ui = ui::load(&r.ui()).unwrap();
+            let s = Settings::resolve(&r.cli, None, Some(&ui), &env()).unwrap();
+            assert_eq!(s.settings.listeners()[0].0, section);
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -514,14 +525,17 @@ mod tests {
         let free = TcpListener::bind("0.0.0.0:0").unwrap();
         let port = free.local_addr().unwrap().port();
         drop(free);
-        let r = rig("put-clash", &["-p", &port.to_string()], None);
-        let (status, _) = r.refused(json!({
-            "gvret.enable": true,
-            "forward.enable": true,
-            "ingest.enable": true,
-            "ingest.port": port,
-        }));
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        let port_arg = port.to_string();
+        let args = ["-p", &port_arg, "--framelink-port", &port_arg];
+        let r = rig("put-clash", &args, None);
+        for mut change in [
+            json!({"framelink.enable": true}),
+            json!({"forward.enable": true, "ingest.enable": true, "ingest.port": port}),
+        ] {
+            change["gvret.enable"] = true.into();
+            let (status, _) = r.refused(change);
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        }
     }
 
     #[test]

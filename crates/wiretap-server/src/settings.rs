@@ -674,6 +674,9 @@ pub struct Settings {
     pub devices: Vec<Device>,
     /// Whether to serve GVRET, on `host` and `port`.
     pub gvret: bool,
+    /// Whether to serve FrameLink, on `host` and `framelink_port`.
+    pub framelink: bool,
+    pub framelink_port: u16,
     pub host: String,
     pub port: u16,
     /// From the file or a flag only: a UI cannot widen who may transmit.
@@ -812,10 +815,11 @@ pub enum Warning {
     NoCaptureSource,
     /// Capturing, but with nowhere to archive to.
     NoForwardSink,
-    /// Capturing, with neither a gateway nor a GVRET listener.
+    /// Capturing, with neither a gateway nor a live bridge.
     NoOutlet,
-    /// GVRET carries CAN alone, so with no CAN device nothing listens.
-    GvretNeedsCan,
+    /// The named section's bridge carries CAN alone, so with no CAN device
+    /// nothing listens.
+    BridgeNeedsCan(&'static str),
     /// Forwarding, but with no credential to authenticate with.
     ForwardKeyMissing,
     /// `ui.toml` could not be read, or would have stopped the start, so the
@@ -823,7 +827,7 @@ pub enum Warning {
     UiIgnored(String),
     /// `--test-pattern-enable` was given and the config file disarmed it.
     ///
-    /// Its own variant because `enable = false` reads the same in four
+    /// Its own variant because `enable = false` reads the same in five
     /// sections, and this is the only one where it beats the flag. Without a
     /// line saying so, the flag simply does nothing.
     TestPatternDisarmedByFile,
@@ -852,18 +856,18 @@ impl fmt::Display for Warning {
             ),
             Self::NoForwardSink => write!(
                 f,
-                "no [forward] gateway configured: frames will be bridged to GVRET clients \
+                "no [forward] gateway configured: frames will be bridged to live clients \
                  but not archived"
             ),
             Self::NoOutlet => write!(
                 f,
-                "no [forward] gateway configured and no GVRET listener: captured frames are \
-                 neither archived nor bridged to clients"
+                "no [forward] gateway configured and no GVRET or FrameLink listener: captured \
+                 frames are neither archived nor bridged to clients"
             ),
-            Self::GvretNeedsCan => write!(
+            Self::BridgeNeedsCan(section) => write!(
                 f,
-                "[gvret] is enabled, but no CAN device is configured: nothing listens for \
-                 GVRET clients"
+                "[{section}] is enabled, but no CAN device is configured: nothing listens \
+                 for its clients"
             ),
             Self::ForwardKeyMissing => write!(
                 f,
@@ -986,6 +990,8 @@ impl Settings {
         let mut s = Settings {
             devices: Vec::new(),
             gvret: cli.gvret_enable,
+            framelink: cli.framelink_enable,
+            framelink_port: cli.framelink_port,
             host: cli.host.clone(),
             port: cli.port,
             allowed_clients,
@@ -1087,10 +1093,15 @@ impl Settings {
             warnings.push(Warning::NoCaptureSource);
         }
         if s.gvret && !s.serves_gvret() {
-            warnings.push(Warning::GvretNeedsCan);
+            warnings.push(Warning::BridgeNeedsCan("gvret"));
+        }
+        if s.framelink && !s.serves_framelink() {
+            warnings.push(Warning::BridgeNeedsCan("framelink"));
         }
         match &s.forward {
-            None if s.serves_gvret() => warnings.push(Warning::NoForwardSink),
+            None if s.serves_gvret() || s.serves_framelink() => {
+                warnings.push(Warning::NoForwardSink)
+            }
             None => warnings.push(Warning::NoOutlet),
             Some(f) if f.api_key.is_empty() => warnings.push(Warning::ForwardKeyMissing),
             Some(_) => {}
@@ -1124,6 +1135,10 @@ impl Settings {
         if let Some(on) = f.gvret.enable {
             self.gvret = on || cli.given("gvret_enable");
         }
+        if let Some(on) = f.framelink.enable {
+            self.framelink = on || cli.given("framelink_enable");
+        }
+        over(&mut self.framelink_port, f.framelink.port);
         if f.ingest.enable == Some(false) && !cli.given("ingest_enable") {
             self.ingest = None;
         }
@@ -1259,16 +1274,35 @@ impl Settings {
         self.gvret && self.devices.iter().any(Device::is_can)
     }
 
+    /// As [`Self::serves_gvret`], of the FrameLink listener.
+    pub fn serves_framelink(&self) -> bool {
+        self.framelink && self.devices.iter().any(Device::is_can)
+    }
+
+    /// The id a FrameLink host is given: what the gateway knows this daemon
+    /// by, or without one the host's short name.
+    pub fn framelink_device_id(&self) -> Option<String> {
+        self.forward
+            .as_ref()
+            .map(|f| f.daemon_id.clone())
+            .or_else(|| hostname().as_deref().map(short_name))
+    }
+
     /// Each TCP listener a start opens: its name, host and port.
     pub fn listeners(&self) -> Vec<(&'static str, &str, u16)> {
         let gvret = self
             .serves_gvret()
             .then_some(("gvret", self.host.as_str(), self.port));
+        let framelink = self.serves_framelink().then_some((
+            "framelink",
+            self.host.as_str(),
+            self.framelink_port,
+        ));
         let ingest = self
             .ingest
             .as_ref()
             .map(|i| ("ingest", i.host.as_str(), i.port));
-        gvret.into_iter().chain(ingest).collect()
+        [gvret, framelink, ingest].into_iter().flatten().collect()
     }
 
     /// The serial devices, each with its line settings.
@@ -1376,17 +1410,21 @@ impl Settings {
                 r.push(("  catalogue", format!("{rules}{state_dir_caveat}")));
             }
         }
+        let listen = |on: bool, port| {
+            if on {
+                format!("{}:{port}", self.host)
+            } else {
+                "disabled".into()
+            }
+        };
         r.extend([
+            ("gvret listen", listen(self.gvret, self.port)),
             (
-                "gvret listen",
-                if self.gvret {
-                    format!("{}:{}", self.host, self.port)
-                } else {
-                    "disabled".into()
-                },
+                "framelink listen",
+                listen(self.framelink, self.framelink_port),
             ),
             (
-                "gvret clients",
+                "allowed clients",
                 format!(
                     "{} ({})",
                     match &self.allowed_clients[..] {
@@ -1516,7 +1554,7 @@ impl Settings {
     pub fn report(&self, catalogues: &Catalogues) -> String {
         self.rows(catalogues)
             .iter()
-            .map(|(label, value)| format!("{label:<16}{value}\n"))
+            .map(|(label, value)| format!("{label:<17}{value}\n"))
             .collect()
     }
 }
@@ -1942,24 +1980,39 @@ mod tests {
     }
 
     #[test]
-    fn gvret_is_off_unless_a_layer_turns_it_on() {
-        let on =
-            |args: &[&str], toml, ui: &str| with_ui(args, toml, ui, &env()).unwrap().settings.gvret;
-        let (enabled, disabled) = ("[gvret]\nenable = true\n", "[gvret]\nenable = false\n");
-        assert!(!on(&[], None, ""));
-        assert!(
-            !on(&["-p", "2323"], Some("[server]\nport = 23\n"), ""),
-            "an address alone does not turn it on"
-        );
-        assert!(on(&["--gvret-enable"], None, ""));
-        assert!(on(&[], Some(enabled), ""));
-        assert!(on(&[], None, enabled));
-        assert!(on(&[], Some(enabled), disabled), "the file beats the UI");
-        assert!(!on(&[], Some(disabled), enabled), "in both directions");
-        assert!(
-            on(&["--gvret-enable"], Some(disabled), ""),
-            "but its false never turns off a flag"
-        );
+    fn a_live_bridge_is_off_unless_a_layer_turns_it_on() {
+        type Switch = fn(&Settings) -> bool;
+        let bridges: [(&str, &str, &str, Switch); 2] = [
+            ("gvret", "--gvret-enable", "--port", |s| s.gvret),
+            ("framelink", "--framelink-enable", "--framelink-port", |s| {
+                s.framelink
+            }),
+        ];
+        for (section, flag, port, switch) in bridges {
+            let on = |args: &[&str], toml, ui: &str| {
+                switch(&with_ui(args, toml, ui, &env()).unwrap().settings)
+            };
+            let enabled = &*format!("[{section}]\nenable = true\n");
+            let disabled = &*format!("[{section}]\nenable = false\n");
+            assert!(!on(&[], None, ""));
+            assert!(
+                !on(
+                    &[port, "2323"],
+                    Some("[server]\nport = 23\n[framelink]\nport = 120\n"),
+                    ""
+                ),
+                "an address alone does not turn it on"
+            );
+            assert!(on(&[flag], None, ""));
+            assert!(on(&[], Some(enabled), ""));
+            assert!(on(&[], None, enabled));
+            assert!(on(&[], Some(enabled), disabled), "the file beats the UI");
+            assert!(!on(&[], Some(disabled), enabled), "in both directions");
+            assert!(
+                on(&[flag], Some(disabled), ""),
+                "but its false never turns off a flag"
+            );
+        }
     }
 
     #[test]
@@ -1971,32 +2024,63 @@ mod tests {
                 .map(|(name, host, port)| format!("{name} {host}:{port}"))
                 .collect::<Vec<_>>()
         };
+        let both = ["--gvret-enable", "--framelink-enable"];
         assert!(listeners(&[], None).is_empty());
         assert_eq!(
-            listeners(&["--gvret-enable", "--ingest-enable"], None),
-            ["gvret 0.0.0.0:23", "ingest 0.0.0.0:9323"]
+            listeners(&[&both[..], &["--ingest-enable"]].concat(), None),
+            [
+                "gvret 0.0.0.0:23",
+                "framelink 0.0.0.0:120",
+                "ingest 0.0.0.0:9323"
+            ]
         );
-        assert!(listeners(&["--gvret-enable"], Some(SERIAL)).is_empty());
-        assert!(resolve(&["--gvret-enable"], Some(SERIAL))
-            .unwrap()
-            .warnings
-            .contains(&Warning::GvretNeedsCan));
+        assert_eq!(
+            listeners(
+                &["--framelink-enable", "--framelink-port", "1"],
+                Some("[server]\nhost = \"10.0.0.1\"\n[framelink]\nport = 1200\n")
+            ),
+            ["framelink 10.0.0.1:1200"],
+            "GVRET's host, and the file's port over the flag's"
+        );
+        assert!(listeners(&both, Some(SERIAL)).is_empty());
+        let warnings = resolve(&both, Some(SERIAL)).unwrap().warnings;
+        for section in ["gvret", "framelink"] {
+            assert!(warnings.contains(&Warning::BridgeNeedsCan(section)));
+        }
     }
 
     #[test]
-    fn check_config_says_whether_gvret_listens() {
-        let row = |args: &[&str]| {
+    fn check_config_says_whether_each_live_bridge_listens() {
+        let row = |label: &str, args: &[&str]| {
             resolve(args, None)
                 .unwrap()
                 .settings
                 .rows(&Catalogues::default())
                 .into_iter()
-                .find(|(l, _)| *l == "gvret listen")
+                .find(|(l, _)| *l == label)
                 .expect("a row, on or off")
                 .1
         };
-        assert_eq!(row(&[]), "disabled");
-        assert_eq!(row(&["--gvret-enable", "-p", "2323"]), "0.0.0.0:2323");
+        assert_eq!(row("gvret listen", &[]), "disabled");
+        assert_eq!(row("framelink listen", &[]), "disabled");
+        assert_eq!(
+            row("gvret listen", &["--gvret-enable", "-p", "2323"]),
+            "0.0.0.0:2323"
+        );
+        assert_eq!(
+            row("framelink listen", &["--framelink-enable"]),
+            "0.0.0.0:120"
+        );
+    }
+
+    #[test]
+    fn a_framelink_host_is_given_the_daemon_id_the_gateway_knows() {
+        let id = |toml| resolve(&[], toml).unwrap().settings.framelink_device_id();
+        assert_eq!(
+            id(Some("[forward]\nenable = true\ndaemon_id = \"rack-2\"\n")).as_deref(),
+            Some("rack-2")
+        );
+        assert_eq!(id(None), hostname().as_deref().map(short_name));
     }
 
     #[test]
@@ -2004,12 +2088,14 @@ mod tests {
         let r = resolve(&[], None).unwrap();
         assert!(r.warnings.contains(&Warning::NoOutlet), "{:?}", r.warnings);
 
-        let r = resolve(&["--gvret-enable"], None).unwrap();
-        assert!(
-            r.warnings.contains(&Warning::NoForwardSink),
-            "{:?}",
-            r.warnings
-        );
+        for bridge in ["--gvret-enable", "--framelink-enable"] {
+            let r = resolve(&[bridge], None).unwrap();
+            assert!(
+                r.warnings.contains(&Warning::NoForwardSink),
+                "{:?}",
+                r.warnings
+            );
+        }
 
         // Forwarding with no credential fails at the gateway, so say it here.
         let r = resolve(&["--forward-enable"], None).unwrap();
@@ -2027,7 +2113,7 @@ mod tests {
             let row = s
                 .rows(&Catalogues::default())
                 .into_iter()
-                .find(|(l, _)| *l == "gvret clients");
+                .find(|(l, _)| *l == "allowed clients");
             (s.allowed_clients, row.expect("a row").1)
         };
         let flag = ["--allowed-clients", "10.0.0.0/8, 192.168.1.7"];
@@ -2175,7 +2261,7 @@ mod tests {
             r.settings.test_pattern.is_none(),
             "a file that disarms beats a flag that arms"
         );
-        // `enable = false` reads the same in four sections, and this is the
+        // `enable = false` reads the same in five sections, and this is the
         // only one where it beats the flag. A silently ineffective flag is the
         // trap; the warning is the way out.
         assert!(

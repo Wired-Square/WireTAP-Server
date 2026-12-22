@@ -3,9 +3,10 @@
 //!
 //! Only this daemon writes it, through the control socket, and only with what
 //! a UI may change. Nothing here can make a device transmit: one is CAN and
-//! passive, and the schema has nowhere to say otherwise. GVRET, which can be
-//! turned on here, does transmit on an active device (one the file, a flag or
-//! the default names), for the clients `[server] allowed_clients` lets in.
+//! passive, and the schema has nowhere to say otherwise. GVRET and
+//! FrameLink, which can be turned on here, do transmit on an active device (one
+//! the file, a flag or the default names), for the clients
+//! `[server] allowed_clients` lets in.
 
 use std::fs;
 use std::io::{self, Write};
@@ -35,6 +36,7 @@ macro_rules! scalar_settings {
         $apply!(forward, cache_max_mb, pg_cache_max_mb);
         $apply!(forward, queue_flush_pct, pg_queue_flush_pct);
         $apply!(gvret, enable, gvret_enable);
+        $apply!(framelink, enable, framelink_enable);
         $apply!(ingest, enable, ingest_enable);
         $apply!(ingest, port, ingest_port);
         $apply!(logging, level, log_level);
@@ -49,6 +51,7 @@ pub struct UiConfig {
     pub devices: Option<Vec<UiDevice>>,
     pub forward: UiForward,
     pub gvret: UiGvret,
+    pub framelink: UiFramelink,
     pub ingest: UiIngest,
     pub logging: UiLogging,
 }
@@ -80,6 +83,12 @@ pub struct UiForward {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UiGvret {
+    pub enable: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UiFramelink {
     pub enable: Option<bool>,
 }
 
@@ -371,6 +380,11 @@ pub fn sources(
             "gvret_enable",
         ),
         (
+            "framelink.enable",
+            file.and_then(|f| f.framelink.enable),
+            "framelink_enable",
+        ),
+        (
             "ingest.enable",
             file.and_then(|f| f.ingest.enable),
             "ingest_enable",
@@ -457,6 +471,7 @@ pub fn listing(
         ),
         ("forward.enable", settings.forward.is_some().into()),
         ("gvret.enable", settings.gvret.into()),
+        ("framelink.enable", settings.framelink.into()),
         ("ingest.enable", settings.ingest.is_some().into()),
         ("logging.level", settings.log_level.as_str().into()),
     ];
@@ -578,6 +593,7 @@ mod tests {
         for (key, flag, field) in [
             ("forward", "--forward-enable", "forward_enable"),
             ("gvret", "--gvret-enable", "gvret_enable"),
+            ("framelink", "--framelink-enable", "framelink_enable"),
             ("ingest", "--ingest-enable", "ingest_enable"),
         ] {
             let file = FileConfig::parse(&format!("[{key}]\nenable = false\n")).unwrap();
@@ -644,6 +660,7 @@ mod tests {
             "[test_pattern]\nenable = true\n",
             "[server]\nallowed_clients = [\"0.0.0.0/0\"]\n",
             "[gvret]\nallowed_clients = [\"0.0.0.0/0\"]\n",
+            "[framelink]\nport = 120\n",
             "[forward]\ncache_path = \"/elsewhere\"\n",
             "[forward\n",
         ] {

@@ -14,6 +14,7 @@ export interface Status {
   forward: { enabled: boolean; gateway: string | null; links: Link[] };
   ingest: { enabled: boolean; listen: string | null; clients: number | null };
   gvret: { enabled: boolean; listen: string; clients: number | null };
+  framelink: { enabled: boolean; listen: string; clients: number | null };
   warnings: string[];
 }
 

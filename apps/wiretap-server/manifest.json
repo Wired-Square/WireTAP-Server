@@ -8,6 +8,7 @@
   "volumes": [{ "name": "data", "at": "/data" }],
   "listeners": [
     { "name": "gvret", "protocol": "tcp", "port": 23, "dns_sd": null, "enabled": false },
+    { "name": "framelink", "protocol": "tcp", "port": 120, "dns_sd": null, "enabled": false },
     { "name": "ingest", "protocol": "tcp", "port": 9324, "dns_sd": null, "enabled": false }
   ],
   "health": { "start_timeout_s": 60 }

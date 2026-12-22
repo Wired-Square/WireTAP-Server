@@ -14,6 +14,7 @@ pub mod socketcan;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use wiretap_model::SourceId;
+use wslib_can::CanFrame;
 
 /// Bitrates reported for an interface: nominal, and the data rate for CAN FD.
 ///
@@ -52,17 +53,15 @@ impl Bitrates {
     }
 }
 
-/// A frame a GVRET client asked this server to put on a bus.
+/// A frame a client asked this server to put on a bus.
 ///
-/// Carries the client's bus number rather than an interface index: resolving
+/// Carries the bus number rather than an interface index: resolving
 /// one to the other is [`index_for_bus`]'s job and belongs with the sockets,
-/// not with the protocol that named the bus.
+/// not with the protocol that named the bus. The frame's own `bus` is unused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transmit {
     pub bus: SourceId,
-    pub arb_id: u32,
-    pub extended: bool,
-    pub data: Vec<u8>,
+    pub frame: CanFrame,
 }
 
 /// The GVRET bus number for the `index`-th configured interface.
