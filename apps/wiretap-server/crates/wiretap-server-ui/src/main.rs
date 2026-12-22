@@ -74,7 +74,7 @@ async fn run(
     args: Args,
     logs: Logs,
     stop: impl Future<Output = ()>,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let bootstrap = Resolver::new(NAME, ENV_PREFIX)
         .serving(&args.serving)
         .resolve(&args.appliance)?;

@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 
 use wiretap_model::config::{DeviceSection, FileConfig};
 use wiretap_model::{parse_ifaces, Direction, SourceId};
+use wslib_error::Chain;
 use wslib_modbus::ModbusRtuOptions;
 use wslib_secret::Secret;
 use wslib_serial::{LineSettings, Parity};
@@ -206,7 +207,7 @@ impl LineCatalogue {
 
     /// `text` as [`Self::read`] takes it, from wherever it came.
     pub(crate) fn parse(path: &str, text: &str) -> Result<Self, String> {
-        let r = rtu_rules(text).map_err(|e| format!("catalog {path}: {e}"))?;
+        let r = rtu_rules(text).map_err(|e| format!("catalog {path}: {}", Chain::new(&e)))?;
         if r.name.is_empty() {
             return Err(format!(
                 "catalog {path}: meta.name: Catalogue name must not be empty"
@@ -791,6 +792,8 @@ impl fmt::Display for SettingsError {
         }
     }
 }
+
+impl std::error::Error for SettingsError {}
 
 /// Something an operator should hear about that is not fatal.
 ///
@@ -2371,6 +2374,16 @@ mod tests {
             "{err}"
         );
         std::fs::remove_file(&dropped).unwrap();
+    }
+
+    #[test]
+    fn a_device_whose_catalogue_is_not_toml_is_refused_naming_the_line() {
+        let what = LineCatalogue::parse("/etc/x.toml", "[meta\n").unwrap_err();
+        let err = SettingsError::Device { index: 0, what }.to_string();
+        assert!(
+            err.starts_with("device[0]: catalog /etc/x.toml: ") && err.contains("line 1, column"),
+            "{err}"
+        );
     }
 
     #[test]

@@ -2463,6 +2463,7 @@ dependencies = [
  "wslib-auth",
  "wslib-build-id",
  "wslib-can",
+ "wslib-error",
  "wslib-file-atomic",
  "wslib-secret",
  "wslib-telemetry",
@@ -2507,6 +2508,7 @@ dependencies = [
  "wslib-can-gvret",
  "wslib-can-socketcan",
  "wslib-checksum",
+ "wslib-error",
  "wslib-file-atomic",
  "wslib-modbus",
  "wslib-secret",
@@ -2542,9 +2544,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-auth"
-version = "0.1.5"
+version = "0.1.6"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "07813681cfac5c15b304db90ad99a76ba4979533c4967b0b506a53f3b4b0ce55"
+checksum = "a53264bdf38f7458862f9a530cc5032a3d2f1e595585edd201423a876a0728bb"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -2580,9 +2582,9 @@ checksum = "ee2b19d3c0cbccd6b277c2fdae339780e861455cd48ffd3cfa7abfd6cd97d102"
 
 [[package]]
 name = "wslib-bits"
-version = "0.1.2"
+version = "0.1.3"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "6c569556c82483ae0a9a3b563c8cb824b966c3f3fa4d3c4ec00bd0f73b685faf"
+checksum = "06105f321a0821a3324574d9c890132fa8f9215a26aa0a7f29c109e6d28eb9d7"
 dependencies = [
  "rust_decimal",
  "serde",
@@ -2597,9 +2599,9 @@ checksum = "6ddb0861a3c9415212e73a9f74447ad23463284e6820c29ca49136d9cffdc0e1"
 
 [[package]]
 name = "wslib-can"
-version = "0.1.2"
+version = "0.2.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "7a36e4ea52e4b1501708dae8f533c59ef668048a5724474e8af9003517ecc44e"
+checksum = "e90f1c75688deb861e6855808708a373f83962ff9bd1569027706578b97c166a"
 dependencies = [
  "thiserror",
  "tokio",
@@ -2608,18 +2610,18 @@ dependencies = [
 
 [[package]]
 name = "wslib-can-gvret"
-version = "0.1.1"
+version = "0.2.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "6c8dc439c5335494c88ad6c90aca4aa22a403675a83c7d21b385baa1ff9a2d89"
+checksum = "51cc84ad9a480489506341af85baf0d6e27b2c750d18f36bfc2adf0a1235e05a"
 dependencies = [
  "wslib-can",
 ]
 
 [[package]]
 name = "wslib-can-socketcan"
-version = "0.1.1"
+version = "0.2.1"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "608793e77e7ba38306b9116d4cab34fe706ea64ddaa0a63f038cfa0adf288105"
+checksum = "ac7dce455399eccec263d7a7ee64ff6d01570a20f41a37658a9311766b1a8855"
 dependencies = [
  "libc",
  "socketcan",
@@ -2638,10 +2640,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "wslib-file-atomic"
-version = "0.1.9"
+name = "wslib-error"
+version = "0.1.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "021a7dd837bfc7cdb695bc535274f845fac7d0fb7f4ad3be0196206845c4aa63"
+checksum = "4fc367395e326665f0aed2311490d4c0d1a24b5eb7f0aa1582411751cdc28633"
+
+[[package]]
+name = "wslib-file-atomic"
+version = "0.2.0"
+source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
+checksum = "4124db76eed30ad7769eabeec647d3a1d96f01930c81aeb7ba9a746824046306"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
@@ -2661,10 +2669,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "wslib-modbus"
-version = "0.2.2"
+name = "wslib-isotp"
+version = "0.3.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "da781bb5eff284c9bd1d43bb848b841d299736e69ae61738f427a7455b202d61"
+checksum = "2807062a815c051f8062425a5815dbe8a62421ffcb7f7c6d30438e01ecba64ee"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "wslib-modbus"
+version = "0.3.1"
+source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
+checksum = "df5412e84e1a59be033ade868cdc9e523223e77e0ee4dd472a4bf370a8361516"
 dependencies = [
  "rust_decimal",
  "serde",
@@ -2679,18 +2696,18 @@ dependencies = [
 
 [[package]]
 name = "wslib-quantity"
-version = "0.1.0"
+version = "0.2.1"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "d11568f220b9ae6a11cac1b4e45ea02fcb5699e9abc8dfa893a2dad3464bcad7"
+checksum = "45f249d922e2043448e938c0c3354012aa59880d6ff6e0b48d46e55b3c14603b"
 dependencies = [
  "rust_decimal",
 ]
 
 [[package]]
 name = "wslib-secret"
-version = "0.1.5"
+version = "0.1.7"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "bd23976e6554d11308774e880dd881f7dcb8318f6509ba1123752e512467aeac"
+checksum = "8523072909024b3576a69631d2059f49e655575733d4c387f9d49ff1892f2304"
 dependencies = [
  "serde",
  "subtle",
@@ -2699,9 +2716,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-serial"
-version = "0.1.3"
+version = "0.2.1"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "652093d74aae4fe6d9ec4d4a9fc949931cb5f3f23533aba511fbee480c158bbf"
+checksum = "26954a48f929ac97550202abc72c7f4ccc3cd63fff8b4a100fcdc3a671bc84d0"
 dependencies = [
  "libc",
  "serialport",
@@ -2712,9 +2729,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-service"
-version = "0.1.5"
+version = "0.2.1"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "42590891377e27bf4a10b9e4e1dc342c1eb7d386ffc10c30f71de67f638d3385"
+checksum = "9d1d1febe5dc8b6aae9c5d9619e4aa04a0c7360bb72338bae536c9b352f9570a"
 dependencies = [
  "libc",
  "thiserror",
@@ -2723,6 +2740,7 @@ dependencies = [
  "tracing",
  "windows-service",
  "windows-sys 0.61.2",
+ "wslib-error",
  "wslib-file-atomic",
  "wslib-systemd-notify",
 ]
@@ -2738,9 +2756,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-telemetry"
-version = "0.1.10"
+version = "0.1.11"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "44a565f4273159cb162d49cb39bec92be0c8852e529571e4c8a86066e582c58d"
+checksum = "7de956d5dd8d84bc837eb85679ff3e1da3ef619123dea717541cb7ed242a0786"
 dependencies = [
  "chrono",
  "serde",
@@ -2748,13 +2766,24 @@ dependencies = [
  "tracing",
  "tracing-log",
  "tracing-subscriber",
+ "wslib-error",
+]
+
+[[package]]
+name = "wslib-uds"
+version = "0.1.2"
+source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
+checksum = "22e4280c7c88d67d10dfbaacba09f6b7fdc5d24cd65db23f79db3f6cfd396f9a"
+dependencies = [
+ "serde",
+ "thiserror",
 ]
 
 [[package]]
 name = "wslib-wiretap-catalogue"
-version = "0.2.0"
+version = "0.6.3"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "e4d75d2cca060c3de894f834dc8943e96d381cc04e927afc0b35ea896da99fbe"
+checksum = "84172345ed2a4d363e5bcaeb3f298e071576b8186fb01701de2bc394079c8e37"
 dependencies = [
  "can-dbc",
  "rust_decimal",
@@ -2765,17 +2794,19 @@ dependencies = [
  "toml_edit",
  "wslib-bits",
  "wslib-checksum",
+ "wslib-isotp",
  "wslib-modbus",
  "wslib-quantity",
  "wslib-serial",
+ "wslib-uds",
  "wslib-wiretap-protocol",
 ]
 
 [[package]]
 name = "wslib-wiretap-gateway"
-version = "0.2.3"
+version = "0.3.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "bc331fa1615b28dd392efecbc13c7f80236a74e96fbe07db1322abfc55ba6ebc"
+checksum = "ebe9402b60f40201bceb9e28c6615e0a89c19c265138a9906936af1801302833"
 dependencies = [
  "serde",
  "wslib-wiretap-protocol",
@@ -2783,9 +2814,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-wiretap-protocol"
-version = "0.2.3"
+version = "0.3.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "0ff7c6405c69f632f30764a790267fb800b87e688bcceb23216019e26c7e41d3"
+checksum = "1c59d97acf1ad41086fdb2179337f39797f0f679a78e0bb24511ba6b4a6a5fb6"
 dependencies = [
  "serde",
  "wslib-can",

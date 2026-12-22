@@ -17,6 +17,7 @@ wslib-build-id.workspace = true
 wslib-build-id.workspace = true
 wiretap-model = { path = "../wiretap-model" }
 wslib-backoff.workspace = true
+wslib-error.workspace = true
 wslib-secret = { workspace = true, features = ["serde"] }
 wslib-file-atomic.workspace = true
 wslib-auth.workspace = true
@@ -76,6 +77,7 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 socketcan = { workspace = true, features = ["tokio"] }
+wslib-can = { workspace = true, features = ["testing"] }
 # The vcan drill reads the log through a subscriber of its own.
 tracing-subscriber = { workspace = true, features = ["fmt", "std"] }
 

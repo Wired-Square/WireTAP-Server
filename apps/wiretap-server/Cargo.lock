@@ -3237,9 +3237,9 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "wslib-appliance-auth"
-version = "0.1.2"
+version = "0.2.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "1fb9ffaca8fc244d6d6d540a7de46f8154f79290561bcf4041a9a24641f500fd"
+checksum = "4ca883b598371e1b2ee141cdcd66d9663dbdf2e52fde290c02e163e549c46498"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -3260,9 +3260,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-appliance-config"
-version = "0.1.2"
+version = "0.2.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "6c9cbffaf3e81fb365e44c6efbd3ee80f0bce2cad9f3ab51df3ca449a534336b"
+checksum = "556e8f14ae47b64f3f9da1588edbcdc691e3d9d53567e90d73e13f820735b828"
 dependencies = [
  "clap",
  "serde",
@@ -3274,9 +3274,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-appliance-core"
-version = "0.1.6"
+version = "0.2.3"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "426c1099552e7a43382d58f87d70fa45a0b2db2b4bb7f33e7d36b7f4f34ca12f"
+checksum = "60c90de30d62880e1ee741d05c5d500de4907fcba1b434a6e8c8b3730305a7c6"
 dependencies = [
  "axum",
  "axum-server",
@@ -3284,7 +3284,6 @@ dependencies = [
  "flate2",
  "futures-util",
  "hyper-util",
- "libc",
  "rustls",
  "serde",
  "serde_json",
@@ -3306,6 +3305,7 @@ dependencies = [
  "wslib-auth-passkey",
  "wslib-crypto",
  "wslib-crypto-x509",
+ "wslib-error",
  "wslib-file-atomic",
  "wslib-homeassistant",
  "wslib-host",
@@ -3320,9 +3320,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-appliance-https"
-version = "0.1.6"
+version = "0.2.3"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "671aceb7ed264f9abe2b6904f2f866a58825a7628b7db656f1ab787ec4cbe858"
+checksum = "b6765c3d1ebbd4822fe0145be4e800e5b993734c6fc8a8b9d975fe92030ef9b8"
 dependencies = [
  "axum",
  "chrono",
@@ -3343,9 +3343,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-appliance-server"
-version = "0.1.6"
+version = "0.2.3"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "275910b36129b67cb3132a70f03f07dcf3886c466580997aefe5b21234948e4e"
+checksum = "444f0ce132f4e2b582b3e741b72d8ad0ba83af05d2db7d72b8c70a3d58eda696"
 dependencies = [
  "axum",
  "tempfile",
@@ -3361,9 +3361,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-appliance-store"
-version = "0.1.3"
+version = "0.2.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "5cc6b915fce5e1385563de559ab4054b4750a74813244bfeacdca2b488b608c1"
+checksum = "ab900566d7e37804a0d53a7d43a8a26bd5f1f67cfb6e4d6a3fa5aba0706f9146"
 dependencies = [
  "chrono",
  "serde",
@@ -3397,9 +3397,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-auth"
-version = "0.1.4"
+version = "0.1.6"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "45e54b96387d5b4bb598ad5b3c627de8cdf5f04df3a1790cf1f67d2c5d15a8e7"
+checksum = "a53264bdf38f7458862f9a530cc5032a3d2f1e595585edd201423a876a0728bb"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -3427,9 +3427,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-auth-password"
-version = "0.1.3"
+version = "0.2.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "8083bf583fd591c4b3147c15160e5e9bc8545ce0efda07b5f3c3b4e82cb54176"
+checksum = "85ea5705b08cec63f9984318d1f47bea9c14be98bdf29f49d517fe983df03892"
 dependencies = [
  "argon2",
 ]
@@ -3457,9 +3457,9 @@ checksum = "6ddb0861a3c9415212e73a9f74447ad23463284e6820c29ca49136d9cffdc0e1"
 
 [[package]]
 name = "wslib-crypto"
-version = "0.1.4"
+version = "0.2.1"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "1ff8bab0e831664969c161f7422a5eed8805f919d3e09216be770cf532a23ad6"
+checksum = "e54b22f00d8bdd15a67d4635ad8437957119b5f64190cc1e6e21578829d66dab"
 dependencies = [
  "p256",
  "p384",
@@ -3475,9 +3475,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-crypto-x509"
-version = "0.1.7"
+version = "0.2.2"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "ad7b483e14c155e488e945dd5a66e05040fceacba2e9edc102bdde3abffc722c"
+checksum = "a8cb06ed53cd2526d8a4b73510aa68c48b3c3c125872b9d3b44cd074185bcae5"
 dependencies = [
  "const-oid",
  "rcgen",
@@ -3490,9 +3490,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-db-sqlite"
-version = "0.2.4"
+version = "0.3.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "58bba5658346cfaf54911c72ec4c56a719dea578bec4229e5384b1de32d004da"
+checksum = "fb1b49c6a12e24ec36b7bf5835e31dd6e3208d5d4a66ffd4bfe5ae81cb0202be"
 dependencies = [
  "chrono",
  "serde",
@@ -3506,10 +3506,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "wslib-file-atomic"
-version = "0.1.9"
+name = "wslib-error"
+version = "0.1.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "021a7dd837bfc7cdb695bc535274f845fac7d0fb7f4ad3be0196206845c4aa63"
+checksum = "4fc367395e326665f0aed2311490d4c0d1a24b5eb7f0aa1582411751cdc28633"
+
+[[package]]
+name = "wslib-file-atomic"
+version = "0.2.0"
+source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
+checksum = "4124db76eed30ad7769eabeec647d3a1d96f01930c81aeb7ba9a746824046306"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
@@ -3528,9 +3534,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-host"
-version = "0.1.4"
+version = "0.1.6"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "b635cd15a25a2e72bebcd2d5dc1ebf66682a1ddfd4ce791e3dba3f7d75ea039c"
+checksum = "aff146ed5ea9af1ddd7eb47e2d7fb7727815c3dcd2193f90a9d2759f128a17ea"
 dependencies = [
  "hmac",
  "libc",
@@ -3573,9 +3579,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-http-server"
-version = "0.1.7"
+version = "0.2.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "e9fd5135be6da559d1d6b17bf18e53272c06048c7064b34b1c88bc8f7e16233b"
+checksum = "a8e0eac897f9ff1a5fb9b874574eb99c9947d161c18dea46f4ca9fd587c1b6a8"
 dependencies = [
  "axum",
  "axum-server",
@@ -3603,9 +3609,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-service"
-version = "0.1.5"
+version = "0.2.1"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "42590891377e27bf4a10b9e4e1dc342c1eb7d386ffc10c30f71de67f638d3385"
+checksum = "9d1d1febe5dc8b6aae9c5d9619e4aa04a0c7360bb72338bae536c9b352f9570a"
 dependencies = [
  "libc",
  "thiserror",
@@ -3614,6 +3620,7 @@ dependencies = [
  "tracing",
  "windows-service",
  "windows-sys 0.61.2",
+ "wslib-error",
  "wslib-file-atomic",
  "wslib-systemd-notify",
 ]
@@ -3629,9 +3636,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-telemetry"
-version = "0.1.10"
+version = "0.1.11"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "44a565f4273159cb162d49cb39bec92be0c8852e529571e4c8a86066e582c58d"
+checksum = "7de956d5dd8d84bc837eb85679ff3e1da3ef619123dea717541cb7ed242a0786"
 dependencies = [
  "chrono",
  "serde",
@@ -3639,13 +3646,14 @@ dependencies = [
  "tracing",
  "tracing-log",
  "tracing-subscriber",
+ "wslib-error",
 ]
 
 [[package]]
 name = "wslib-tls"
-version = "0.2.5"
+version = "0.3.1"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "806c1347a4521488409afb112efe7d8801673471e6548b575bdf10dd26935ced"
+checksum = "34650bd65baa7d6f102f4d1ff6891055d3e127fb61532691141e6e5354a4ae9a"
 dependencies = [
  "http",
  "libc",

@@ -11,6 +11,7 @@ use http_body_util::{BodyExt, Empty};
 use hyper_util::rt::TokioIo;
 use rand::RngCore;
 use serde::Deserialize;
+use wslib_error::Chain;
 use wslib_file_atomic::{Options, Staged};
 
 use crate::config::Config;
@@ -39,6 +40,11 @@ pub fn stage(file: &Path, value: &str) -> io::Result<Staged> {
     Options::new()
         .staging_suffix(STAGED)
         .stage(file, value.as_bytes())
+}
+
+pub fn promote(file: &Path) -> Result<(), String> {
+    wslib_file_atomic::promote(file, STAGED)
+        .map_err(|e| format!("{}: {}", staged(file).display(), Chain::new(&e)))
 }
 
 pub fn persist(file: &Path, value: &str) -> Result<(), String> {
@@ -179,12 +185,26 @@ mod tests {
         fs::write(&file, "old").unwrap();
         let _staged = stage(&file, "new").unwrap();
         assert_eq!(Secret::from_file(&file).unwrap().expose(), "old");
-        wslib_file_atomic::promote(&file, STAGED).unwrap();
+        promote(&file).unwrap();
         assert_eq!(Secret::from_file(&file).unwrap().expose(), "new");
         assert!(!staged(&file).exists());
         assert_eq!(
             fs::metadata(&file).unwrap().permissions().mode() & 0o777,
             0o600
+        );
+    }
+
+    #[test]
+    fn a_secret_that_cannot_be_promoted_says_why() {
+        let file = scratch("unpromoted");
+        let why = promote(&file).unwrap_err();
+        let renamed = fs::rename(staged(&file), &file).unwrap_err();
+        assert_eq!(
+            why,
+            format!(
+                "{}: the staged file was not renamed over its target: {renamed}",
+                staged(&file).display()
+            )
         );
     }
 }
