@@ -7,6 +7,7 @@ use std::io;
 use wiretap_model::{CanSample, Direction, SourceId};
 use wslib_can::{self as can, CanError, CanOptions, CanRead, CanTask};
 use wslib_can_socketcan::{self as socketcan, SocketCanOptions};
+use wslib_error::Chain;
 
 use super::{system_time_to_us, Bitrates};
 
@@ -58,7 +59,7 @@ pub fn loss(error: &CanError) -> String {
         CanError::Read(e) if e.kind() == io::ErrorKind::NetworkDown => {
             "interface is down; capture resumes once it is up".to_owned()
         }
-        other => other.to_string(),
+        other => Chain::new(other).to_string(),
     }
 }
 
@@ -85,6 +86,12 @@ mod tests {
             ),
             "{first:?}"
         );
+    }
+
+    #[test]
+    fn a_loss_names_the_system_s_reason() {
+        let error = CanError::Read(io::ErrorKind::OutOfMemory.into());
+        assert_eq!(loss(&error), "read failed: out of memory");
     }
 
     #[test]

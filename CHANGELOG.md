@@ -58,6 +58,28 @@ All notable changes to this project are documented here. Entries go under
   forwarding linking to their views, and the listeners' clients), Devices,
   Forwarding and Settings. The settings stay one form, saved with one restart;
   the applying notice and the daemon's warnings show above every view.
+- **The server, gateway and server app take the wslib releases of the error
+  convention**: `wslib-can`, `-can-gvret`, `-file-atomic` 0.2.0,
+  `-can-socketcan`, `-serial`, `-service` 0.2.1, `-modbus` 0.3.1,
+  `-wiretap-protocol`, `-wiretap-gateway` 0.3.0, `-wiretap-catalogue` 0.6.3,
+  `-appliance-server`, `-appliance-https` 0.2.3, `-appliance-config`,
+  `-appliance-store` 0.2.0 and `wslib-appliance-xtask` 0.2.12. No wire or
+  stored format changes.
+- **A transmit the CAN bus does not take within a second fails**, and is
+  logged as `write failed: timed out`, where it waited for ever and capture on
+  that interface stopped with it. The frame is dropped, the interface is not.
+- **A serial line another process has open is refused**, whether or not that
+  process took it exclusively: at start the daemon exits, saying it is held,
+  and after a loss it tries again.
+- **The gateway checks an assigned catalogue more strictly**: a serial frame's
+  signals, every checksum table, tunnels, UDS frames and a Modbus byte order it
+  cannot read are now findings, so a catalogue it took before may be refused.
+  One already assigned stays, and the daemon frames as before.
+- **Error lines name each cause in turn.** The hint for a refused open or
+  listen now comes before the system's reason, as in `cannot open
+  /dev/ttyUSB0 (add the user to dialout; …): Permission denied`, a catalogue
+  that is not TOML says so before the line at fault, and an unreadable secret
+  file is `cannot read <file>: …`.
 - **The server and gateway take the latest wslib patch releases**, among them
   `wslib-wiretap-protocol` 0.2.2, `wslib-wiretap-gateway` 0.2.1,
   `wslib-appliance-types` 0.1.7, `wslib-can` 0.1.2 and `wslib-serial` 0.1.3.

@@ -8,6 +8,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tracing::{error, info, warn};
 use wiretap_model::{Sample, SourceId};
+use wslib_error::Chain;
 use wslib_serial::{
     self as serial, Access, LineSettings, SerialError, SerialEvent, SerialOptions, SerialTask,
 };
@@ -64,7 +65,7 @@ pub fn open(path: &str, line: &SerialSettings) -> io::Result<SerialTask> {
     };
     serial::open(path, line.line, options).map_err(|e| match e {
         SerialError::Open { source, .. } => source,
-        refused => io::Error::new(io::ErrorKind::InvalidInput, refused),
+        refused => io::Error::other(refused),
     })
 }
 
@@ -118,8 +119,8 @@ pub async fn drain(
                 error, consecutive, ..
             } => {
                 match consecutive {
-                    1 if opened => error!("{interface}: {error}; reopening"),
-                    1 => warn!("waiting for {interface}: {error}"),
+                    1 if opened => error!("{interface}: {}; reopening", Chain::new(&error)),
+                    1 => warn!("waiting for {interface}: {}", Chain::new(&error)),
                     _ => {}
                 }
                 status.lost(opened);

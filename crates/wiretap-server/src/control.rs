@@ -29,6 +29,7 @@ use serde_json::{json, Map, Value};
 use tokio::net::UnixListener;
 use tokio::sync::Notify;
 use tracing::{debug, info, warn};
+use wslib_error::Chain;
 
 use crate::cli::Cli;
 use crate::pipeline::{self, RunError};
@@ -288,7 +289,9 @@ pub fn apply(
         ));
     }
 
-    let unstartable = |e: &dyn std::fmt::Display| refuse(StatusCode::UNPROCESSABLE_ENTITY, e);
+    let unstartable = |e: &(dyn std::error::Error + 'static)| {
+        refuse(StatusCode::UNPROCESSABLE_ENTITY, Chain::new(e))
+    };
     let file = match cli.config.as_deref().map(settings::load).transpose() {
         Ok(file) => file.flatten(),
         Err(e) => return Err(unstartable(&e)),
@@ -542,7 +545,10 @@ mod tests {
             r.refused(json!({"ingest.enable": true, "forward.enable": true, "ingest.port": port}));
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert!(
-            body["error"].as_str().unwrap().contains("cannot listen"),
+            body["error"]
+                .as_str()
+                .unwrap()
+                .starts_with(&format!("cannot listen on 0.0.0.0:{port}: ")),
             "{body}"
         );
     }

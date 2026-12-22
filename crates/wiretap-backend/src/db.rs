@@ -13,6 +13,7 @@ use tokio::sync::{Mutex, OwnedMutexGuard, RwLock};
 use tokio::task::JoinHandle;
 use tokio_postgres::error::SqlState;
 use tokio_postgres::NoTls;
+use wslib_error::Chain;
 use wslib_file_atomic::PromoteError;
 use wslib_secret::Secret;
 
@@ -932,14 +933,14 @@ impl Databases {
         let staged = secrets::staged(file);
         match self.reach("postgres").await {
             Err(Unreached::Failed(e)) if e.code() == Some(&SqlState::INVALID_PASSWORD) => {
-                let password = Secret::from_file(&staged).map_err(|e| e.to_string())?;
+                let password =
+                    Secret::from_file(&staged).map_err(|e| Chain::new(&e).to_string())?;
                 let previous = self.set_pg_password(password).await;
                 if let Err(e) = self.connect_raw("postgres").await {
                     self.set_pg_password(previous).await;
                     return Err(e);
                 }
-                wslib_file_atomic::promote(file, secrets::STAGED)
-                    .map_err(|e| format!("{}: {e}", staged.display()))?;
+                secrets::promote(file)?;
                 tracing::warn!(
                     "promoted {}, left by a rotation that stopped before saving it",
                     staged.display()
@@ -996,7 +997,10 @@ impl Databases {
                      synced ({error})",
                     file.display()
                 ),
-                e => format!("the password was changed but not saved ({e})"),
+                e => format!(
+                    "the password was changed but not saved ({})",
+                    Chain::new(&e)
+                ),
             })?;
         }
         Ok(password)

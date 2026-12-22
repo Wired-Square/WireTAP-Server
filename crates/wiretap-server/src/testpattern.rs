@@ -19,13 +19,16 @@
 //! reader is what keeps it unable to stall the capture, which matters because
 //! it transmits and capture must not wait on it.
 
-use std::io;
+use std::error::Error;
 use std::sync::Arc;
 
 use tokio::sync::broadcast;
 use tracing::warn;
 use wiretap_model::{Sample, SourceId};
+use wslib_error::Chain;
 use wslib_wiretap_protocol::testpattern::{capability, is_test_pattern_frame, Reply, Responder};
+
+pub type SendResult = Result<(), Box<dyn Error + Send + Sync>>;
 
 /// Where a reply goes once the state machine has produced one.
 ///
@@ -36,13 +39,13 @@ use wslib_wiretap_protocol::testpattern::{capability, is_test_pattern_frame, Rep
 /// The socket's own behaviour still needs that suite; this covers what is
 /// decided here. `Send` because the loop is spawned as a task.
 pub trait ReplySink: Send {
-    fn send(&self, reply: &Reply) -> impl std::future::Future<Output = io::Result<()>> + Send;
+    fn send(&self, reply: &Reply) -> impl std::future::Future<Output = SendResult> + Send;
 }
 
 /// BRS off, so an FD reply goes out as it did before the writer could set it.
 #[cfg(target_os = "linux")]
 impl ReplySink for wslib_can::CanWriter {
-    async fn send(&self, reply: &Reply) -> io::Result<()> {
+    async fn send(&self, reply: &Reply) -> SendResult {
         let frame = wslib_can::CanFrame::data(
             0,
             reply.arb_id,
@@ -51,9 +54,7 @@ impl ReplySink for wslib_can::CanWriter {
             false,
             reply.data.clone(),
         );
-        wslib_can::CanWriter::send(self, frame)
-            .await
-            .map_err(io::Error::other)?
+        Ok(wslib_can::CanWriter::send(self, frame).await??)
     }
 }
 
@@ -111,7 +112,11 @@ pub async fn responder_loop<S: ReplySink>(
             sample.ts_us.max(0) as u64,
         ) {
             if let Err(e) = sink.send(&reply).await {
-                warn!("test pattern: reply on bus {} failed: {e}", bus.0);
+                warn!(
+                    "test pattern: reply on bus {} failed: {}",
+                    bus.0,
+                    Chain::new(&*e)
+                );
             }
         }
     }
@@ -131,7 +136,7 @@ mod tests {
     struct Recorder(Arc<Mutex<Vec<Reply>>>);
 
     impl ReplySink for Recorder {
-        async fn send(&self, reply: &Reply) -> io::Result<()> {
+        async fn send(&self, reply: &Reply) -> SendResult {
             self.0.lock().unwrap().push(reply.clone());
             Ok(())
         }

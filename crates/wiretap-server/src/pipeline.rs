@@ -31,6 +31,8 @@ use tracing::{error, warn};
 use wiretap_model::{Direction, Sample, SourceId};
 #[cfg(target_os = "linux")]
 use wslib_can::{self as can, CanError, CanEvent, CanFrame, CanTask, CanWriter};
+#[cfg(target_os = "linux")]
+use wslib_error::Chain;
 use wslib_service::Stop;
 
 #[cfg(target_os = "linux")]
@@ -110,28 +112,28 @@ impl std::fmt::Display for RunError {
         match self {
             // No capability hint: an AF_CAN raw socket needs none.
             Self::OpenCan { iface, err } => {
-                write!(f, "cannot open {iface}: {err}")?;
+                write!(f, "cannot open {iface}")?;
                 if err.raw_os_error() == Some(libc::EAFNOSUPPORT) {
                     write!(
                         f,
-                        ". Is the can_raw module loaded, and AF_CAN in the unit's \
-                         RestrictAddressFamilies=?"
+                        " (is the can_raw module loaded, and AF_CAN in the unit's \
+                         RestrictAddressFamilies=?)"
                     )?;
                 }
                 Ok(())
             }
             Self::OpenSerial { path, err } => write!(
                 f,
-                "cannot open {path}: {err}{}",
+                "cannot open {path}{}",
                 hint(
                     err,
-                    ". Add the user to dialout; under the packaged unit, DeviceAllow= names it"
+                    " (add the user to dialout; under the packaged unit, DeviceAllow= names it)"
                 )
             ),
             Self::Bind { addr, err } => write!(
                 f,
-                "cannot listen on {addr}: {err}{}",
-                hint(err, ". A port below 1024 needs CAP_NET_BIND_SERVICE")
+                "cannot listen on {addr}{}",
+                hint(err, " (a port below 1024 needs CAP_NET_BIND_SERVICE)")
             ),
             // Refusing to start is right: the cache is what stands between a
             // gateway outage and lost frames, and capturing without one would
@@ -157,6 +159,20 @@ impl std::fmt::Display for RunError {
                 "the ingest listener is enabled but [forward] is not: frames pushed by a \
                  device would be acknowledged and then dropped. Configure a gateway."
             ),
+        }
+    }
+}
+
+impl std::error::Error for RunError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::OpenCan { err, .. } | Self::OpenSerial { err, .. } | Self::Bind { err, .. } => {
+                Some(err)
+            }
+            Self::Cache { .. }
+            | Self::NothingToDo
+            | Self::IngestNeedsForward
+            | Self::NoDeviceCapture => None,
         }
     }
 }
@@ -536,7 +552,10 @@ async fn read_loop(
             } => {
                 match consecutive {
                     1 if opened => error!("{iface}: {}", socketcan::loss(&error)),
-                    1 => warn!("waiting for {iface}: {error}. Check `ip link show {iface}`"),
+                    1 => warn!(
+                        "waiting for {iface}: {}. Check `ip link show {iface}`",
+                        Chain::new(&error)
+                    ),
                     _ => {}
                 }
                 status.lost(opened);
@@ -620,7 +639,7 @@ async fn transmit_loop(opened: Vec<Opened>, bus_offset: u8, mut queue: mpsc::Rec
         let frame = CanFrame::data(0, t.arb_id, t.extended, false, false, t.data);
         match async { o.writer.send_when_ready(frame).await?.await }.await {
             Ok(Ok(())) => {}
-            Ok(Err(e)) => warn!("transmit on bus {} failed: {e}", t.bus.0),
+            Ok(Err(e)) => warn!("transmit on bus {} failed: {}", t.bus.0, Chain::new(&e)),
             Err(refused) => warn!("transmit on bus {} refused: {refused}", t.bus.0),
         }
     }
@@ -710,11 +729,8 @@ mod tests {
     }
 
     fn open_can(err: io::Error) -> String {
-        RunError::OpenCan {
-            iface: "can0".to_owned(),
-            err,
-        }
-        .to_string()
+        let iface = "can0".to_owned();
+        wslib_error::Chain::new(&RunError::OpenCan { iface, err }).to_string()
     }
 
     #[test]
@@ -727,5 +743,59 @@ mod tests {
 
         let denied = open_can(io::ErrorKind::PermissionDenied.into());
         assert_eq!(denied, "cannot open can0: permission denied");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_send_that_times_out_costs_that_frame_and_not_the_device() {
+        let port = wslib_can::loopback::LoopbackBus::default().port();
+        let mut options = wslib_can::CanOptions::default();
+        options.own_frames = true;
+        let mut task = port.open(options).await.unwrap();
+        port.fail_next_write(wslib_can::WriteFailed::Io(io::ErrorKind::TimedOut.into()));
+
+        let (transmits, queue) = mpsc::channel(2);
+        for arb_id in [0x100, 0x200] {
+            let transmit = Transmit {
+                bus: SourceId(0),
+                arb_id,
+                extended: false,
+                data: vec![1],
+            };
+            transmits.send(transmit).await.unwrap();
+        }
+        drop(transmits);
+        let opened = Opened {
+            device: Device::can("can0", false, ""),
+            writer: task.writer(),
+            archive: None,
+        };
+        transmit_loop(vec![opened], 0, queue).await;
+
+        let reads = loop {
+            match task.next_event().await.expect("the task runs") {
+                CanEvent::Read(reads) => break reads,
+                CanEvent::Disconnected { error, .. } => panic!("lost: {error}"),
+                _ => {}
+            }
+        };
+        assert_eq!(reads[0].frame.arb_id, 0x200);
+    }
+
+    #[test]
+    fn a_failed_start_says_what_the_library_and_the_system_said() {
+        let unchecked = wslib_serial::SerialError::Unchecked {
+            path: "/dev/ttyUSB0".to_owned(),
+            source: io::ErrorKind::Unsupported.into(),
+        };
+        let failure = wslib_service::Failure::Ended(Box::new(RunError::OpenSerial {
+            path: "/dev/ttyUSB0".to_owned(),
+            err: io::Error::other(unchecked),
+        }));
+        assert_eq!(
+            wslib_error::Chain::new(&failure).to_string(),
+            "the service ended in error: cannot open /dev/ttyUSB0: \
+             cannot tell who holds /dev/ttyUSB0: unsupported"
+        );
     }
 }

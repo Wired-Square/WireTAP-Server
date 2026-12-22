@@ -5,6 +5,7 @@
 use std::env;
 use std::path::PathBuf;
 
+use wslib_error::Chain;
 use wslib_secret::Secret;
 
 use crate::secrets::SecretFiles;
@@ -136,7 +137,7 @@ fn secret_var(var: &str, file_var: &str) -> Result<(Option<Secret>, Option<PathB
         return Ok((None, None));
     };
     let path = PathBuf::from(path);
-    let secret = Secret::from_file(&path).map_err(|e| e.to_string())?;
+    let secret = Secret::from_file(&path).map_err(|e| Chain::new(&e).to_string())?;
     Ok((Some(secret), Some(path)))
 }
 
@@ -205,10 +206,19 @@ mod tests {
         assert_eq!(value.unwrap().expose(), "from-env");
         assert!(source.is_none());
 
-        std::env::set_var("WIRETAP_TEST_SV_MISSING", file.with_extension("missing"));
-        assert!(secret_var("WIRETAP_TEST_SV_UNSET", "WIRETAP_TEST_SV_MISSING").is_err());
         let (value, source) = secret_var("WIRETAP_TEST_SV_UNSET", "WIRETAP_TEST_SV_UNSET").unwrap();
         assert!(value.is_none() && source.is_none());
+    }
+
+    #[test]
+    fn a_secret_file_that_cannot_be_read_says_which_and_why() {
+        let file = std::env::temp_dir().join(format!("wiretap-no-secret-{}", std::process::id()));
+        let missing = std::fs::read(&file).unwrap_err();
+        std::env::set_var("WIRETAP_TEST_SV_MISSING", &file);
+        assert_eq!(
+            secret_var("WIRETAP_TEST_SV_UNSET", "WIRETAP_TEST_SV_MISSING").unwrap_err(),
+            format!("cannot read {}: {missing}", file.display())
+        );
     }
 
     #[test]

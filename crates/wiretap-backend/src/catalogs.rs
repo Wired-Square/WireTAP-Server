@@ -8,6 +8,7 @@
 use chrono::{DateTime, Utc};
 use tokio_postgres::Row;
 use wiretap_model::{blob_sha1, blob_sha1_hex};
+use wslib_error::Chain;
 use wslib_wiretap_gateway::{
     AssignCatalogue, CatalogueFinding, Daemon, DaemonDevice, DaemonList, Provenance,
     RefusedCatalogue, StoredCatalogue, UnassignParams,
@@ -579,7 +580,7 @@ fn checked_blob(content: &str, provenance: &Provenance) -> Result<([u8; 20], Str
     let rules = wslib_wiretap_catalogue::rtu_rules(content).map_err(|e| {
         rejected(
             "catalogue",
-            format!("the capture daemon would refuse it: {e}"),
+            format!("the capture daemon would refuse it: {}", Chain::new(&e)),
         )
     })?;
     if rules.name.is_empty() {
@@ -602,6 +603,26 @@ mod tests {
             bus,
             name: name.into(),
         }
+    }
+
+    #[test]
+    fn the_packaged_example_is_a_catalogue_the_gateway_takes() {
+        let example = include_str!("../../../packaging/examples/sungrow-rs485.catalog.toml");
+        let taken = checked_blob(example, &Provenance::default());
+        assert!(matches!(taken, Ok((_, name)) if name == "sungrow-rs485"));
+    }
+
+    #[test]
+    fn a_catalogue_that_is_not_toml_is_refused_naming_the_line() {
+        let Err(AssignError::Rejected(findings)) =
+            checked_blob("[meta]\nname = \n", &Provenance::default())
+        else {
+            panic!("taken");
+        };
+        assert!(
+            findings[0].message.contains("line 2, column"),
+            "{findings:?}"
+        );
     }
 
     #[test]
