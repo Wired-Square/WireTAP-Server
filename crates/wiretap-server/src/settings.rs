@@ -672,6 +672,8 @@ pub struct Settings {
     /// The sugar first, then each `[[device]]`, from the one layer that named
     /// devices; `can0` when none did.
     pub devices: Vec<Device>,
+    /// Whether to serve GVRET, on `host` and `port`.
+    pub gvret: bool,
     pub host: String,
     pub port: u16,
     /// From the file or a flag only: a UI cannot widen who may transmit.
@@ -810,6 +812,10 @@ pub enum Warning {
     NoCaptureSource,
     /// Capturing, but with nowhere to archive to.
     NoForwardSink,
+    /// Capturing, with neither a gateway nor a GVRET listener.
+    NoOutlet,
+    /// GVRET carries CAN alone, so with no CAN device nothing listens.
+    GvretNeedsCan,
     /// Forwarding, but with no credential to authenticate with.
     ForwardKeyMissing,
     /// `ui.toml` could not be read, or would have stopped the start, so the
@@ -817,7 +823,7 @@ pub enum Warning {
     UiIgnored(String),
     /// `--test-pattern-enable` was given and the config file disarmed it.
     ///
-    /// Its own variant because `enable = false` reads the same in three
+    /// Its own variant because `enable = false` reads the same in four
     /// sections, and this is the only one where it beats the flag. Without a
     /// line saying so, the flag simply does nothing.
     TestPatternDisarmedByFile,
@@ -848,6 +854,16 @@ impl fmt::Display for Warning {
                 f,
                 "no [forward] gateway configured: frames will be bridged to GVRET clients \
                  but not archived"
+            ),
+            Self::NoOutlet => write!(
+                f,
+                "no [forward] gateway configured and no GVRET listener: captured frames are \
+                 neither archived nor bridged to clients"
+            ),
+            Self::GvretNeedsCan => write!(
+                f,
+                "[gvret] is enabled, but no CAN device is configured: nothing listens for \
+                 GVRET clients"
             ),
             Self::ForwardKeyMissing => write!(
                 f,
@@ -969,6 +985,7 @@ impl Settings {
         let (allowed_clients, allowed_clients_source) = allowed_clients(cli, file)?;
         let mut s = Settings {
             devices: Vec::new(),
+            gvret: cli.gvret_enable,
             host: cli.host.clone(),
             port: cli.port,
             allowed_clients,
@@ -1069,8 +1086,12 @@ impl Settings {
         if s.devices.is_empty() && s.ingest.is_none() {
             warnings.push(Warning::NoCaptureSource);
         }
+        if s.gvret && !s.serves_gvret() {
+            warnings.push(Warning::GvretNeedsCan);
+        }
         match &s.forward {
-            None => warnings.push(Warning::NoForwardSink),
+            None if s.serves_gvret() => warnings.push(Warning::NoForwardSink),
+            None => warnings.push(Warning::NoOutlet),
             Some(f) if f.api_key.is_empty() => warnings.push(Warning::ForwardKeyMissing),
             Some(_) => {}
         }
@@ -1100,6 +1121,9 @@ impl Settings {
         over(&mut self.stats_interval, f.logging.stats_interval);
 
         // `enable = false` turns off what the UI turned on, never a flag.
+        if let Some(on) = f.gvret.enable {
+            self.gvret = on || cli.given("gvret_enable");
+        }
         if f.ingest.enable == Some(false) && !cli.given("ingest_enable") {
             self.ingest = None;
         }
@@ -1119,7 +1143,7 @@ impl Settings {
             over(&mut i.max_batch_frames, f.ingest.max_batch_frames);
         }
 
-        // `enable = false` **disarms**, where the other two sections let a
+        // `enable = false` **disarms**, where the other sections let a
         // flag survive it. The file overriding the flags is this module's rule, and
         // this is the one setting where honouring it in the off direction
         // matters: a fleet config that says the responder is disarmed should
@@ -1229,6 +1253,24 @@ impl Settings {
         self.devices.iter().filter(|d| d.is_can()).collect()
     }
 
+    /// Whether a GVRET listener starts: with no CAN device there is nothing
+    /// for it to carry.
+    pub fn serves_gvret(&self) -> bool {
+        self.gvret && self.devices.iter().any(Device::is_can)
+    }
+
+    /// Each TCP listener a start opens: its name, host and port.
+    pub fn listeners(&self) -> Vec<(&'static str, &str, u16)> {
+        let gvret = self
+            .serves_gvret()
+            .then_some(("gvret", self.host.as_str(), self.port));
+        let ingest = self
+            .ingest
+            .as_ref()
+            .map(|i| ("ingest", i.host.as_str(), i.port));
+        gvret.into_iter().chain(ingest).collect()
+    }
+
     /// The serial devices, each with its line settings.
     pub fn serial_devices(&self) -> impl Iterator<Item = (&Device, &SerialSettings)> {
         self.devices.iter().filter_map(|d| match &d.kind {
@@ -1335,7 +1377,14 @@ impl Settings {
             }
         }
         r.extend([
-            ("gvret listen", format!("{}:{}", self.host, self.port)),
+            (
+                "gvret listen",
+                if self.gvret {
+                    format!("{}:{}", self.host, self.port)
+                } else {
+                    "disabled".into()
+                },
+            ),
             (
                 "gvret clients",
                 format!(
@@ -1893,8 +1942,69 @@ mod tests {
     }
 
     #[test]
+    fn gvret_is_off_unless_a_layer_turns_it_on() {
+        let on =
+            |args: &[&str], toml, ui: &str| with_ui(args, toml, ui, &env()).unwrap().settings.gvret;
+        let (enabled, disabled) = ("[gvret]\nenable = true\n", "[gvret]\nenable = false\n");
+        assert!(!on(&[], None, ""));
+        assert!(
+            !on(&["-p", "2323"], Some("[server]\nport = 23\n"), ""),
+            "an address alone does not turn it on"
+        );
+        assert!(on(&["--gvret-enable"], None, ""));
+        assert!(on(&[], Some(enabled), ""));
+        assert!(on(&[], None, enabled));
+        assert!(on(&[], Some(enabled), disabled), "the file beats the UI");
+        assert!(!on(&[], Some(disabled), enabled), "in both directions");
+        assert!(
+            on(&["--gvret-enable"], Some(disabled), ""),
+            "but its false never turns off a flag"
+        );
+    }
+
+    #[test]
+    fn only_what_is_on_and_has_something_to_carry_listens() {
+        let listeners = |args: &[&str], toml| {
+            let s = resolve(args, toml).unwrap().settings;
+            s.listeners()
+                .into_iter()
+                .map(|(name, host, port)| format!("{name} {host}:{port}"))
+                .collect::<Vec<_>>()
+        };
+        assert!(listeners(&[], None).is_empty());
+        assert_eq!(
+            listeners(&["--gvret-enable", "--ingest-enable"], None),
+            ["gvret 0.0.0.0:23", "ingest 0.0.0.0:9323"]
+        );
+        assert!(listeners(&["--gvret-enable"], Some(SERIAL)).is_empty());
+        assert!(resolve(&["--gvret-enable"], Some(SERIAL))
+            .unwrap()
+            .warnings
+            .contains(&Warning::GvretNeedsCan));
+    }
+
+    #[test]
+    fn check_config_says_whether_gvret_listens() {
+        let row = |args: &[&str]| {
+            resolve(args, None)
+                .unwrap()
+                .settings
+                .rows(&Catalogues::default())
+                .into_iter()
+                .find(|(l, _)| *l == "gvret listen")
+                .expect("a row, on or off")
+                .1
+        };
+        assert_eq!(row(&[]), "disabled");
+        assert_eq!(row(&["--gvret-enable", "-p", "2323"]), "0.0.0.0:2323");
+    }
+
+    #[test]
     fn archiving_nowhere_is_worth_saying_out_loud() {
         let r = resolve(&[], None).unwrap();
+        assert!(r.warnings.contains(&Warning::NoOutlet), "{:?}", r.warnings);
+
+        let r = resolve(&["--gvret-enable"], None).unwrap();
         assert!(
             r.warnings.contains(&Warning::NoForwardSink),
             "{:?}",
@@ -2065,7 +2175,7 @@ mod tests {
             r.settings.test_pattern.is_none(),
             "a file that disarms beats a flag that arms"
         );
-        // `enable = false` reads the same in three sections, and this is the
+        // `enable = false` reads the same in four sections, and this is the
         // only one where it beats the flag. A silently ineffective flag is the
         // trap; the warning is the way out.
         assert!(

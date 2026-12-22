@@ -12,6 +12,7 @@
 use std::convert::Infallible;
 use std::fs;
 use std::io;
+use std::net::TcpListener;
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -215,7 +216,7 @@ impl State {
                 "clients": clients(&live.ingest_clients),
             },
             "gvret": {
-                "enabled": !s.can_devices().is_empty(),
+                "enabled": s.serves_gvret(),
                 "listen": format!("{}:{}", s.host, s.port),
                 "clients": clients(&live.gvret_clients),
             },
@@ -327,22 +328,23 @@ pub fn apply(
         .map_err(|e| unstartable(&e))?;
     let s = &resolved.settings;
     pipeline::check(s).map_err(|e| unstartable(&e))?;
-    // The one listener whose address a UI can move, and the daemon holds the
-    // old one: a port taken by something else would fail the start.
-    if let Some(i) = &s.ingest {
-        let unmoved = running
-            .ingest
-            .as_ref()
-            .is_some_and(|r| (r.host.as_str(), r.port) == (i.host.as_str(), i.port));
-        if !unmoved {
-            std::net::TcpListener::bind((i.host.as_str(), i.port)).map_err(|err| {
+    // A port taken by something else would fail the start. Those this daemon
+    // holds already are its own, and the rest are held together, so that two
+    // listeners on one port are refused as well.
+    let held = running.listeners();
+    let _probes = s
+        .listeners()
+        .into_iter()
+        .filter(|l| !held.contains(l))
+        .map(|(_, host, port)| {
+            TcpListener::bind((host, port)).map_err(|err| {
                 unstartable(&RunError::Bind {
-                    addr: format!("{}:{}", i.host, i.port),
+                    addr: format!("{host}:{port}"),
                     err,
                 })
-            })?;
-        }
-    }
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
 
     ui::write(path, &next).map_err(|e| {
         refuse(
@@ -451,6 +453,7 @@ mod tests {
             json!({"forward.cache_path": "/elsewhere/cache.db"}),
             json!({"test_pattern.enable": true}),
             json!({"server.port": 2323}),
+            json!({"server.allowed_clients": ["0.0.0.0/0"]}),
             json!({"forward.port": "eighty"}),
             json!({"devices": [{"interface": "can0", "mode": "active"}]}),
             json!(["not", "an", "object"]),
@@ -488,6 +491,39 @@ mod tests {
         assert_eq!(s.devices[0].mode, crate::settings::Mode::Passive);
     }
 
+    /// Off Linux no device can start, so there is no GVRET to turn on.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn gvret_is_turned_on_only_where_its_port_is_free() {
+        let taken = TcpListener::bind("0.0.0.0:0").unwrap();
+        let port = taken.local_addr().unwrap().port().to_string();
+        let r = rig("put-gvret", &["-p", &port], None);
+        let on = json!({"gvret.enable": true});
+        let (status, body) = r.refused(on.clone());
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(body["error"].as_str().unwrap().contains(&port), "{body}");
+
+        drop(taken);
+        r.put(on).unwrap();
+        assert_eq!(ui::load(&r.ui()).unwrap().gvret.enable, Some(true));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn two_listeners_on_one_port_are_a_422() {
+        let free = TcpListener::bind("0.0.0.0:0").unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        let r = rig("put-clash", &["-p", &port.to_string()], None);
+        let (status, _) = r.refused(json!({
+            "gvret.enable": true,
+            "forward.enable": true,
+            "ingest.enable": true,
+            "ingest.port": port,
+        }));
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
     #[test]
     fn a_pinned_key_is_a_409_naming_where() {
         let r = rig(
@@ -500,11 +536,15 @@ mod tests {
                 "--forward-port",
                 "9323",
             ],
-            Some("[forward]\nhost = \"gw\"\n"),
+            Some("[forward]\nhost = \"gw\"\n[gvret]\nenable = false\n"),
         );
         let (status, body) = r.refused(json!({"forward.port": 1}));
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(body["where"], "flag --forward-port");
+
+        let (status, body) = r.refused(json!({"gvret.enable": true}));
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(body["where"], r.cli.config.as_deref().unwrap());
 
         let (status, body) = r.refused(json!({"forward.host": "elsewhere"}));
         assert_eq!(status, StatusCode::CONFLICT);
@@ -539,7 +579,7 @@ mod tests {
         let (status, _) = unpinned.refused(json!({"devices": [{"interface": "/dev/ttyUSB0"}]}));
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 
-        let taken = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
+        let taken = TcpListener::bind("0.0.0.0:0").unwrap();
         let port = taken.local_addr().unwrap().port();
         let (status, body) =
             r.refused(json!({"ingest.enable": true, "forward.enable": true, "ingest.port": port}));

@@ -33,6 +33,7 @@
 #![cfg(target_os = "linux")]
 
 use std::io;
+use std::path::Path;
 use std::process::Command as Shell;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
@@ -43,7 +44,7 @@ use socketcan::{
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use wiretap_model::{Direction, Sample, SourceId};
+use wiretap_model::{CanSample, Direction, Sample, SourceId};
 use wiretap_server::cache::{FrameCache, SqliteCache};
 use wiretap_server::cidr::Cidr;
 use wiretap_server::pipeline;
@@ -134,6 +135,7 @@ impl Bus {
 fn settings(iface: &str, port: u16, test_pattern: Option<TestPattern>) -> Settings {
     Settings {
         devices: vec![Device::can(iface, false, "")],
+        gvret: true,
         host: "127.0.0.1".to_string(),
         port,
         allowed_clients: Cidr::LOOPBACK.to_vec(),
@@ -365,25 +367,7 @@ async fn a_gvret_transmit_is_archived_once_as_tx_and_not_broadcast() {
     let _ = std::fs::remove_dir_all(&dir);
     let cache_path = dir.join("cache.db");
     let mut settings = settings(&iface(), free_port().await, None);
-    settings.forward = Some(Forward {
-        host: "127.0.0.1".to_string(),
-        port: free_port().await,
-        api_key: Secret::new("unused"),
-        database: String::new(),
-        batching: Batching {
-            size: 500,
-            flush_interval: 0.1,
-            queue_size: 100,
-            cache_path: cache_path.clone(),
-            cache_origin: None,
-            cache_max_mb: 10,
-            queue_flush_pct: 1,
-            legacy_cache_path: None,
-        },
-        daemon_id: "vcan".into(),
-        devices: Vec::new(),
-        raw_serial: false,
-    });
+    settings.forward = Some(spilling_forward(&cache_path).await);
     let (_server, mut client) = server_listening(settings).await;
 
     client
@@ -394,18 +378,7 @@ async fn a_gvret_transmit_is_archived_once_as_tx_and_not_broadcast() {
     let echoed = tokio::time::timeout(Duration::from_millis(500), client.read_u8()).await;
     assert!(echoed.is_err(), "the client was sent {echoed:?}");
 
-    let archived = || {
-        let mut cache = SqliteCache::open(&cache_path, 10).expect("the cache");
-        cache
-            .oldest(1000)
-            .expect("read the cache")
-            .into_iter()
-            .filter_map(|c| match &*c.sample {
-                Sample::Can(s) if s.arb_id == 0x321 => Some(s.clone()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    };
+    let archived = || archived(&cache_path, 0x321);
     let spilled = async {
         while archived().is_empty() {
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -419,6 +392,76 @@ async fn a_gvret_transmit_is_archived_once_as_tx_and_not_broadcast() {
     assert_eq!(archived.len(), 1, "{archived:?}");
     assert_eq!(archived[0].dir, Direction::Tx);
     assert_eq!(archived[0].data, [0xC0, 0xDE]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A forward to a port nothing listens on, whose queue spills to `cache_path`
+/// at its first frame.
+async fn spilling_forward(cache_path: &Path) -> Forward {
+    Forward {
+        host: "127.0.0.1".to_string(),
+        port: free_port().await,
+        api_key: Secret::new("unused"),
+        database: String::new(),
+        batching: Batching {
+            size: 500,
+            flush_interval: 0.1,
+            queue_size: 100,
+            cache_path: cache_path.to_owned(),
+            cache_origin: None,
+            cache_max_mb: 10,
+            queue_flush_pct: 1,
+            legacy_cache_path: None,
+        },
+        daemon_id: "vcan".into(),
+        devices: Vec::new(),
+        raw_serial: false,
+    }
+}
+
+fn archived(cache_path: &Path, arb_id: u32) -> Vec<CanSample> {
+    let mut cache = SqliteCache::open(cache_path, 10).expect("the cache");
+    cache
+        .oldest(1000)
+        .expect("read the cache")
+        .into_iter()
+        .filter_map(|c| match &*c.sample {
+            Sample::Can(s) if s.arb_id == arb_id => Some(s.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// With GVRET off there is no port to wait on, so the frame is sent until the
+/// archive has it.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a vcan interface; see the module docs"]
+async fn with_gvret_off_nothing_listens_and_capture_still_archives() {
+    let bus = Bus::open();
+    let dir = std::env::temp_dir().join(format!("wiretap-vcan-off-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let cache_path = dir.join("cache.db");
+    let port = free_port().await;
+    let mut settings = settings(&iface(), port, None);
+    settings.gvret = false;
+    settings.forward = Some(spilling_forward(&cache_path).await);
+    let server = tokio::spawn(async move {
+        let (stop, _manager) = wslib_service::testing::stop();
+        pipeline::run(&settings, None, stop).await
+    });
+
+    let captured = async {
+        while !cache_path.exists() || archived(&cache_path, 0x2A3).is_empty() {
+            assert!(!server.is_finished(), "the server stopped");
+            bus.send(CanFrame::new(standard(0x2A3), &[1]).expect("a frame"))
+                .await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+    tokio::time::timeout(PATIENCE, captured)
+        .await
+        .expect("the bus reached the archive");
+    assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

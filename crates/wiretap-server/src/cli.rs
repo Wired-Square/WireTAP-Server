@@ -25,6 +25,10 @@ pub struct Cli {
     #[arg(short, long)]
     pub iface: Option<String>,
 
+    /// Serve captured CAN frames over GVRET, to SavvyCAN and the WireTAP desktop.
+    #[arg(long)]
+    pub gvret_enable: bool,
+
     /// GVRET listen address.
     #[arg(long, default_value = "0.0.0.0")]
     pub host: String,
@@ -235,6 +239,10 @@ mod tests {
         assert_eq!(c.iface, None);
         assert_eq!(c.host, "0.0.0.0");
         assert_eq!(c.port, 23);
+        assert!(
+            !c.gvret_enable,
+            "the one departure: the Python always served"
+        );
         assert_eq!(c.bus_offset, 0);
         assert_eq!(c.default_dir, "rx");
         assert!(!c.can_fd);

@@ -211,9 +211,9 @@ console mounts its socket directory at `/run/appliance`, the UI serves the
 console on `app.sock` under `/apps/wiretap-server/`, which is also where
 ApplianceOS probes `healthz`. Under host networking a listener is a
 declaration only: ApplianceOS publishes nothing, and holds every declared
-port for clash checks whether it is on or off. So GVRET is declared on tcp 23,
-on, and the device-push listener on tcp 9324, off. The listener stays off
-until the UI or a config file turns it on.
+port for clash checks whether it is on or off. So GVRET is declared on tcp 23
+and the device-push listener on tcp 9324, both off. Each stays off until the UI
+or a config file turns it on.
 
 Don't install this app on a box that runs the
 [wiretap-gateway app](../wiretap-gateway/README.md): that app captures too, and

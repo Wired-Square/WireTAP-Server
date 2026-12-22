@@ -15,6 +15,7 @@ use serde::Deserialize;
 #[serde(default)]
 pub struct FileConfig {
     pub server: ServerSection,
+    pub gvret: GvretSection,
     pub postgres: PostgresSection,
     pub ingest: IngestSection,
     pub test_pattern: TestPatternSection,
@@ -42,6 +43,16 @@ pub struct ServerSection {
     pub colour: Option<bool>,
     pub default_dir: Option<String>,
     pub can_fd: Option<bool>,
+    #[serde(flatten)]
+    pub unknown: toml::Table,
+}
+
+/// The GVRET listener's switch. Its address and who may connect stay in
+/// `[server]`, where deployed files have them.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct GvretSection {
+    pub enable: Option<bool>,
     #[serde(flatten)]
     pub unknown: toml::Table,
 }
@@ -185,8 +196,9 @@ impl FileConfig {
     /// `[postgres]` is skipped: the section is retired wholesale, so
     /// [`Self::retired_postgres_sink`] is the thing worth saying about it.
     pub fn unknown_keys(&self) -> Vec<String> {
-        let sections: [(&str, &toml::Table); 5] = [
+        let sections: [(&str, &toml::Table); 6] = [
             ("server", &self.server.unknown),
+            ("gvret", &self.gvret.unknown),
             ("ingest", &self.ingest.unknown),
             ("test_pattern", &self.test_pattern.unknown),
             ("forward", &self.forward.unknown),
@@ -319,7 +331,7 @@ mod tests {
         // Every section this schema defines, because the list in `unknown_keys`
         // is hand-maintained: a section added to `FileConfig` and forgotten
         // there swallows an operator's typo in silence.
-        let text = "[server]\niface = \"can0\"\nnonsense = 1\n\
+        let text = "[server]\niface = \"can0\"\nnonsense = 1\n[gvret]\nport = 1\n\
                     [ingest]\nnope = 1\n[test_pattern]\ncan_fd = true\n\
                     [forward]\nnope = 1\n[logging]\nnope = 1\n\n[bogus]\nx = 2\n\
                     [[device]]\nkind = \"serial\"\n[[device]]\nkind = \"can\"\nport = \"can1\"\n";
@@ -332,6 +344,7 @@ mod tests {
                 // The key this table deliberately does not use, to match CAN.
                 "device[1].port",
                 "forward.nope",
+                "gvret.port",
                 "ingest.nope",
                 "logging.nope",
                 "server.nonsense",

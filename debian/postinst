@@ -319,7 +319,7 @@ if [ "$was_active" -eq 1 ] && [ "$displaced" -eq 0 ]; then
 elif [ "$displaced" -eq 1 ]; then
     # Deliberately not started. The Python that was just stopped knew where it
     # archived to and this package does not: starting now would most likely give
-    # a GVRET bridge quietly archiving nowhere, in place of a capture that was
+    # a daemon quietly archiving nowhere, in place of a capture that was
     # working. That is a decision for whoever knows the gateway.
     say "the Python capture has been STOPPED and this daemon has NOT been started."
     say "  Carry its settings across - the old unit's ExecStart names its config -"

@@ -61,12 +61,19 @@
 # echo_console = false   # frames to the journal in candump format; loud
 # colour = false         # highlight printable ASCII in that echo
 
+[gvret]
+# Serves the captured CAN frames live to SavvyCAN and the WireTAP desktop, on
+# [server]'s host and port, to the clients its allowed_clients lets in. Off by
+# default. With this and [forward] both off, captured frames go nowhere, and the
+# server says so at startup.
+# enable = true
+
 [forward]
 # Where frames are archived: a WireTAP gateway, over the binary ingest
 # protocol. This is the only sink - the gateway owns the database.
 #
-# Without it the server is still a GVRET bridge, it just keeps nothing. It says
-# so at startup rather than looking like it is archiving.
+# Without it the server keeps nothing: with [gvret] on it is a live bridge alone.
+# It says so at startup rather than looking like it is archiving.
 # enable = true
 # host = "backend.example"
 # port = 9323

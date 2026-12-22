@@ -345,7 +345,7 @@ struct Opened {
 }
 
 #[cfg(target_os = "linux")]
-/// Open the CAN interfaces, bridge them to GVRET clients, and feed the archive.
+/// Open the CAN interfaces, feed the archive, and serve GVRET where it is on.
 ///
 /// Sockets first, then the listener, then the banner — the order the Python
 /// used, so a permission problem is reported before anything claims to be
@@ -375,33 +375,41 @@ async fn start_capture(
         });
         tasks.push(task);
     }
-    let any_fd = settings.any_fd();
 
-    let (transmits, transmit_queue) = mpsc::channel(TRANSMIT_QUEUE);
     let buses = Arc::new(gvret::BusInfo::new(
         bus_count(opened.len(), settings.bus_offset),
         rates.iter().map(|r| r.nominal),
     ));
-    let listener = gvret::Server::bind(
-        &settings.host,
-        settings.port,
-        settings.allowed_clients.clone(),
-        buses.clone(),
-        frames.clone(),
-        transmits,
-    )
-    .await
-    .map_err(|err| RunError::Bind {
-        addr: format!("{}:{}", settings.host, settings.port),
-        err,
-    })?;
-    let _ = live.gvret_clients.set(listener.clients());
+    let gvret = if settings.gvret {
+        let addr = format!("{}:{}", settings.host, settings.port);
+        let (transmits, transmit_queue) = mpsc::channel(TRANSMIT_QUEUE);
+        let listener = gvret::Server::bind(
+            &settings.host,
+            settings.port,
+            settings.allowed_clients.clone(),
+            buses.clone(),
+            frames.clone(),
+            transmits,
+        )
+        .await
+        .map_err(|err| RunError::Bind {
+            addr: addr.clone(),
+            err,
+        })?;
+        let _ = live.gvret_clients.set(listener.clients());
+        let mode = if settings.any_fd() {
+            "GVRET+FD"
+        } else {
+            "GVRET"
+        };
+        info!("Listening on {addr}  mode={mode}");
+        Some((listener, transmit_queue))
+    } else {
+        None
+    };
 
     info!(
-        "Listening on {}:{}  mode={}  ifaces={}  rates={}{}",
-        settings.host,
-        settings.port,
-        if any_fd { "GVRET+FD" } else { "GVRET" },
+        "Capturing  ifaces={}  rates={}{}",
         join(
             opened
                 .iter()
@@ -440,8 +448,10 @@ async fn start_capture(
             ));
         }
     }
-    tokio::spawn(transmit_loop(opened, settings.bus_offset, transmit_queue));
-    tokio::spawn(listener.run());
+    if let Some((listener, transmit_queue)) = gvret {
+        tokio::spawn(transmit_loop(opened, settings.bus_offset, transmit_queue));
+        tokio::spawn(listener.run());
+    }
     Ok(())
 }
 

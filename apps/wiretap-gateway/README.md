@@ -116,7 +116,7 @@ published, and every declared port is held for the clash check, on or off.
 
 | Listener | Port | Binds | What |
 | --- | --- | --- | --- |
-| `gvret` | tcp 23, on | all IPv4 addresses, private, link-local and Tailscale clients only | the daemon's GVRET bridge |
+| `gvret` | tcp 23, off | nothing until turned on, then all IPv4 addresses, private, link-local and Tailscale clients only | the daemon's GVRET bridge |
 | `gateway` | tcp 8423, on | all IPv4 addresses | the gateway's HTTP API and admin UI, for the desktop |
 | `ingest` | tcp 9323, on | all IPv4 addresses | the gateway's ingest, for this daemon and daemons elsewhere |
 | `device-push` | tcp 9324, off | nothing until turned on | the daemon's listener for devices that push frames |
