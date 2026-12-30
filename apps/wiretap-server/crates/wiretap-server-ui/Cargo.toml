@@ -24,6 +24,7 @@ wslib-appliance-https = { workspace = true }
 wslib-appliance-server = { workspace = true }
 wslib-appliance-store = { workspace = true }
 wslib-appliance-types = { workspace = true }
+wslib-error = { workspace = true }
 wslib-telemetry = { workspace = true, features = ["journald"] }
 
 [build-dependencies]
