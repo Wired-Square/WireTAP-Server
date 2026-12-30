@@ -20,6 +20,7 @@ wslib-backoff.workspace = true
 wslib-error.workspace = true
 wslib-secret = { workspace = true, features = ["serde"] }
 wslib-file-atomic.workspace = true
+wslib-host.workspace = true
 wslib-auth.workspace = true
 # The ingest and test-pattern codecs and the raw serial tap.
 wslib-wiretap-protocol.workspace = true
@@ -53,7 +54,7 @@ serde_json.workspace = true
 # `ui.toml`. wiretap-model links both already.
 serde.workspace = true
 toml.workspace = true
-# For naming the errno an open failed with, and the host's own name.
+# For naming the errno an open failed with.
 libc = "0.2.183"
 tracing.workspace = true
 # `setup-core`, not `setup`: no `env-filter`, whose regex engine would ship in
