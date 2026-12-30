@@ -82,6 +82,11 @@ All notable changes to this project are documented here. Entries go under
   `-appliance-server`, `-appliance-https` 0.2.3, `-appliance-config`,
   `-appliance-store` 0.2.0 and `wslib-appliance-xtask` 0.2.12. No wire or
   stored format changes.
+- **The server app takes `wslib-appliance-server`, `-https`, `-config` and
+  `-store` 0.3.0**, and with the gateway `wslib-appliance-types` 0.2.0. Log
+  lines that came from `wslib_tls`, `wslib_db_sqlite` and `wslib_http_error`
+  now come from `wslib_appliance_core`, so a `RUST_LOG` naming the old targets
+  misses them.
 - **A transmit the CAN bus does not take within a second fails**, and is
   logged as `write failed: timed out`, where it waited for ever and capture on
   that interface stopped with it. The frame is dropped, the interface is not.
