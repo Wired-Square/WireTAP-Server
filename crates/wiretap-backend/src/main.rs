@@ -13,6 +13,7 @@ mod catalogs;
 mod config;
 mod db;
 mod events;
+mod failure;
 mod http;
 mod ingest;
 mod keys;

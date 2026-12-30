@@ -18,6 +18,7 @@ wslib-build-id.workspace = true
 # Only the sample types; default-features off keeps the TOML parser out.
 wiretap-model = { path = "../wiretap-model", default-features = false }
 wslib-error.workspace = true
+wslib-http-error.workspace = true
 wslib-secret.workspace = true
 wslib-file-atomic.workspace = true
 wslib-auth.workspace = true

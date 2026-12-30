@@ -3220,6 +3220,7 @@ dependencies = [
  "wslib-appliance-types",
  "wslib-auth-totp",
  "wslib-build-id",
+ "wslib-error",
  "wslib-telemetry",
 ]
 
@@ -3274,9 +3275,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-appliance-core"
-version = "0.3.0"
+version = "0.4.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "a8a4e51353b3014f8bb7d9f5c4cd36a372d5fdd114faa75e3f4f2642f0663354"
+checksum = "a51244a273f53ab9d3e23714ec00f8c702bb009ec1b7f6cca4cd05c12b08f777"
 dependencies = [
  "axum",
  "axum-server",
@@ -3320,9 +3321,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-appliance-https"
-version = "0.3.0"
+version = "0.4.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "235ad5908fe47b37d29c73f0714ab24a62ea4641f076df1fc861942ca99618d8"
+checksum = "6aae47edb496e8c0698df49021c06e4cc3d51b618e7a719d786c70fbd024f014"
 dependencies = [
  "axum",
  "chrono",
@@ -3343,9 +3344,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-appliance-server"
-version = "0.3.0"
+version = "0.4.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "4dc2fb3acab0fb08d8061ead5c74a1fac439b7d1c8d058be6de250ec8d9ba9f6"
+checksum = "fede1c2ed5797e8f190a240b69ae2c1eae3a7f1683152fafd1d38048ea3dfb08"
 dependencies = [
  "axum",
  "tempfile",
@@ -3576,9 +3577,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-http-server"
-version = "0.2.0"
+version = "0.3.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "a8e0eac897f9ff1a5fb9b874574eb99c9947d161c18dea46f4ca9fd587c1b6a8"
+checksum = "5aae7ba0f1e835f6eb960923c9e35f76e000001da7577f1c21c1cd105dd22a0c"
 dependencies = [
  "axum",
  "axum-server",
@@ -3589,7 +3590,6 @@ dependencies = [
  "tokio-rustls",
  "tokio-util",
  "tower",
- "tracing",
  "wslib-host",
 ]
 
@@ -3606,15 +3606,14 @@ dependencies = [
 
 [[package]]
 name = "wslib-service"
-version = "0.2.1"
+version = "0.3.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "9d1d1febe5dc8b6aae9c5d9619e4aa04a0c7360bb72338bae536c9b352f9570a"
+checksum = "d52c0f8977ae0c5f5efffc7c13e02d6625aa3eb3d834519b9765a21ee0e63c7f"
 dependencies = [
  "libc",
  "thiserror",
  "tokio",
  "tokio-util",
- "tracing",
  "windows-service",
  "windows-sys 0.61.2",
  "wslib-error",

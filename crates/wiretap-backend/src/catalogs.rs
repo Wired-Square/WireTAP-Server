@@ -18,6 +18,7 @@ use wslib_wiretap_protocol::ingest::{
 };
 
 use crate::db::Databases;
+use crate::failure::Failure;
 use crate::ingest::Sessions;
 
 const CATALOG_SCHEMA: &str = r#"
@@ -63,13 +64,19 @@ CREATE TABLE IF NOT EXISTS wiretap_meta.daemon_active (
 );
 "#;
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub enum AssignError {
     /// The request itself: no retry will take it.
     Rejected(Vec<CatalogueFinding>),
     /// `expected` is not what is assigned now, which is this SHA.
     Conflict(Option<String>),
-    Database(String),
+    Database(Failure),
+}
+
+impl From<Failure> for AssignError {
+    fn from(failure: Failure) -> Self {
+        Self::Database(failure)
+    }
 }
 
 #[derive(Clone)]
@@ -93,7 +100,7 @@ impl Catalogs {
             .map_err(|e| format!("catalogue schema failed: {e}"))
     }
 
-    async fn client(&self) -> Result<tokio_postgres::Client, String> {
+    async fn client(&self) -> Result<tokio_postgres::Client, Failure> {
         self.dbs.connect_raw(self.dbs.default_database()).await
     }
 
@@ -227,8 +234,8 @@ impl Catalogs {
         check_key(daemon_id, interface)?;
         let (sha, name) = checked_blob(content, &request.provenance)?;
         let provenance = serde_json::to_string(&request.provenance).expect("plain JSON");
-        let db = |e: tokio_postgres::Error| AssignError::Database(format!("assign failed: {e}"));
-        let mut client = self.client().await.map_err(AssignError::Database)?;
+        let db = |e: tokio_postgres::Error| Failure::new(format!("assign failed: {e}"), e);
+        let mut client = self.client().await?;
         let tx = client.transaction().await.map_err(db)?;
         let current = lock_assignment(&tx, daemon_id, interface)
             .await
@@ -293,8 +300,8 @@ impl Catalogs {
             interface,
             expected,
         } = params;
-        let db = |e: tokio_postgres::Error| AssignError::Database(format!("clear failed: {e}"));
-        let mut client = self.client().await.map_err(AssignError::Database)?;
+        let db = |e: tokio_postgres::Error| Failure::new(format!("clear failed: {e}"), e);
+        let mut client = self.client().await?;
         let tx = client.transaction().await.map_err(db)?;
         let current = lock_assignment(&tx, daemon_id, interface)
             .await
@@ -322,7 +329,7 @@ impl Catalogs {
     }
 
     /// Every daemon that has named a device or been assigned a catalogue.
-    pub async fn daemons(&self) -> Result<DaemonList, String> {
+    pub async fn daemons(&self) -> Result<DaemonList, Failure> {
         let rows = self
             .client()
             .await?
@@ -343,7 +350,7 @@ impl Catalogs {
                 &[],
             )
             .await
-            .map_err(|e| format!("reading the daemons failed: {e}"))?;
+            .map_err(|e| Failure::new(format!("reading the daemons failed: {e}"), e))?;
         let mut daemons: Vec<Daemon> = Vec::new();
         for row in &rows {
             let daemon_id: String = row.get(0);
@@ -359,7 +366,7 @@ impl Catalogs {
         Ok(DaemonList { daemons })
     }
 
-    pub async fn stored(&self, sha: &[u8; 20]) -> Result<Option<StoredCatalogue>, String> {
+    pub async fn stored(&self, sha: &[u8; 20]) -> Result<Option<StoredCatalogue>, Failure> {
         let row = self
             .client()
             .await?
@@ -369,7 +376,10 @@ impl Catalogs {
                 &[&sha.as_slice()],
             )
             .await
-            .map_err(|e| format!("reading catalogue {} failed: {e}", blob_sha1_hex(sha)))?;
+            .map_err(|e| {
+                let what = format!("reading catalogue {} failed: {e}", blob_sha1_hex(sha));
+                Failure::new(what, e)
+            })?;
         Ok(row.map(|r| StoredCatalogue {
             blob_sha: blob_sha1_hex(sha),
             content: r.get(0),
@@ -763,14 +773,17 @@ mod tests {
     #[test]
     fn expected_guards_against_a_concurrent_change() {
         let now = blob_sha1_hex(&blob_sha1(b"now"));
-        assert_eq!(guard(None, Some(&now)), Ok(()));
-        assert_eq!(guard(Some(&now.to_uppercase()), Some(&now)), Ok(()));
-        assert_eq!(guard(Some(""), None), Ok(()), "only if unassigned");
-        assert_eq!(
+        assert!(guard(None, Some(&now)).is_ok());
+        assert!(guard(Some(&now.to_uppercase()), Some(&now)).is_ok());
+        assert!(guard(Some(""), None).is_ok(), "only if unassigned");
+        assert!(matches!(
             guard(Some(""), Some(&now)),
-            Err(AssignError::Conflict(Some(now.clone())))
-        );
-        assert_eq!(guard(Some(&now), None), Err(AssignError::Conflict(None)));
+            Err(AssignError::Conflict(Some(current))) if current == now
+        ));
+        assert!(matches!(
+            guard(Some(&now), None),
+            Err(AssignError::Conflict(None))
+        ));
     }
 
     #[test]

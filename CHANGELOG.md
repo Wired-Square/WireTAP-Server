@@ -87,6 +87,14 @@ All notable changes to this project are documented here. Entries go under
   lines that came from `wslib_tls`, `wslib_db_sqlite` and `wslib_http_error`
   now come from `wslib_appliance_core`, so a `RUST_LOG` naming the old targets
   misses them.
+- **A daemon or web UI that cannot run prints why on stderr**, as one line
+  with every cause (`wiretap-server: the service ended in error: …`), and
+  exits 1; it was a log record. The server takes `wslib-service` 0.3.0, the
+  server app `wslib-appliance-server` and `-https` 0.4.0, and CI
+  `wslib-appliance-xtask` 0.2.14. The lines saying the service is serving or
+  stopping are gone, and the web UI's listener lines come from
+  `wslib_appliance_https`, so a `RUST_LOG` naming `wslib_http_server` misses
+  them.
 - **A transmit the CAN bus does not take within a second fails**, and is
   logged as `write failed: timed out`, where it waited for ever and capture on
   that interface stopped with it. The frame is dropped, the interface is not.
@@ -174,6 +182,14 @@ All notable changes to this project are documented here. Entries go under
   hash always names the view shown: a tab alone, an unknown tab or view, or a
   tab the role is not offered is rewritten in place, so Back never steps
   between two addresses for one screen.
+- **The gateway keeps a database's own error text out of its 5xx answers.** A
+  503 or 500 now says what could not be done, as in `{"error":"could not query
+  the database"}`, where it could name tables or hosts. The cause goes to the
+  gateway's log, as the `cause` field of the request's line. Statuses are
+  unchanged, a query refused for what it asked still says why, and a database
+  that is migrating or being imported still says so. A database password
+  that was changed but not saved is answered as `could not save the new
+  database password, which is already in force`, with the details in the log.
 
 ## [0.1.14] — 2026-10-31
 

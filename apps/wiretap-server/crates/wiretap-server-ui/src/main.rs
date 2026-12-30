@@ -24,6 +24,7 @@ use wslib_appliance_server::{AppSocket, Logs, Mount};
 use wslib_appliance_store::Store;
 use wslib_appliance_types::Branding;
 use wslib_appliance_types::branding::ThemeTokens;
+use wslib_error::Chain;
 use wslib_telemetry::Telemetry;
 
 use crate::daemon::Daemon;
@@ -65,9 +66,13 @@ fn main() -> ExitCode {
     install_crypto_provider();
     let logs = wslib_appliance_server::logs(&["wiretap_server_ui"]);
     logs.feed(Telemetry::new("info").journald()).init();
-    wslib_appliance_server::daemon(NAME)
-        .run(|stop| run(args, logs, stop))
-        .map_or_else(ExitCode::from, |()| ExitCode::SUCCESS)
+    match wslib_appliance_server::daemon(NAME).run(|stop| run(args, logs, stop)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(failure) => {
+            eprintln!("{NAME}: {}", Chain::new(&failure));
+            ExitCode::FAILURE
+        }
+    }
 }
 
 async fn run(

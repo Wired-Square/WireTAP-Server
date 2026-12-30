@@ -19,6 +19,7 @@ use wiretap_server::{
     settings::{self, Env, LogLevel, Settings},
     ui,
 };
+use wslib_error::Chain;
 use wslib_telemetry::Telemetry;
 
 /// Inside the unit's TimeoutStopSec of 30 s, for the archives' flush.
@@ -93,13 +94,17 @@ fn serve(settings: Settings, control: Option<Control>) -> ExitCode {
     let ran =
         wslib_service::Daemon::new("wiretap-server")
             .grace(STOP_GRACE)
+            .on_fault(|fault| warn!("{}", Chain::new(&fault)))
             .run(move |stop| async move {
                 wiretap_server::pipeline::run(&settings, control, stop).await
             });
     match ran {
         Ok(Stopped::Signal) => ExitCode::SUCCESS,
         Ok(Stopped::ToApply) => reexec(),
-        Err(failure) => failure.into(),
+        Err(failure) => {
+            eprintln!("wiretap-server: {}", Chain::new(&failure));
+            ExitCode::FAILURE
+        }
     }
 }
 

@@ -11,13 +11,14 @@ use tokio_postgres::error::SqlState;
 use tokio_postgres::types::ToSql;
 use tokio_postgres::Client;
 
+use crate::failure::Failure;
 use crate::types::*;
 
 /// Why a query gave no answer: something in the request, or the database.
 #[derive(Debug)]
 pub enum QueryError {
     BadRequest(String),
-    Database(String),
+    Database(Failure),
 }
 
 impl From<String> for QueryError {
@@ -27,11 +28,11 @@ impl From<String> for QueryError {
 }
 
 impl QueryError {
-    pub fn postgres(message: String, e: &tokio_postgres::Error) -> Self {
+    pub fn postgres(message: String, e: tokio_postgres::Error) -> Self {
         if refused_for_the_request(e.code()) {
             Self::BadRequest(message)
         } else {
-            Self::Database(message)
+            Self::Database(Failure::new(message, e))
         }
     }
 }
@@ -48,7 +49,7 @@ fn refused_for_the_request(code: Option<&SqlState>) -> bool {
 }
 
 fn failed(what: &str) -> impl FnOnce(tokio_postgres::Error) -> QueryError + '_ {
-    move |e| QueryError::postgres(format!("{what}: {e}"), &e)
+    move |e| QueryError::postgres(format!("{what}: {e}"), e)
 }
 
 // ---------------------------------------------------------------------------
@@ -985,7 +986,7 @@ pub async fn signal_backend(
     let row = client
         .query_one(&format!("SELECT {func}($1)"), &[&pid])
         .await
-        .map_err(|e| QueryError::postgres(format!("{func} failed: {e}"), &e))?;
+        .map_err(|e| QueryError::postgres(format!("{func} failed: {e}"), e))?;
     Ok(row.get(0))
 }
 

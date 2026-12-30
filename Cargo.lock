@@ -2483,6 +2483,7 @@ dependencies = [
  "wslib-can",
  "wslib-error",
  "wslib-file-atomic",
+ "wslib-http-error",
  "wslib-secret",
  "wslib-telemetry",
  "wslib-wiretap-catalogue",
@@ -2752,6 +2753,7 @@ version = "0.2.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
 checksum = "385c3645e96ec78179fee3fa1d8da4eb044df766dc9df4f4c6b463fe33041385"
 dependencies = [
+ "axum",
  "http",
  "serde",
  "serde_json",
@@ -2818,15 +2820,14 @@ dependencies = [
 
 [[package]]
 name = "wslib-service"
-version = "0.2.1"
+version = "0.3.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "9d1d1febe5dc8b6aae9c5d9619e4aa04a0c7360bb72338bae536c9b352f9570a"
+checksum = "d52c0f8977ae0c5f5efffc7c13e02d6625aa3eb3d834519b9765a21ee0e63c7f"
 dependencies = [
  "libc",
  "thiserror",
  "tokio",
  "tokio-util",
- "tracing",
  "windows-service",
  "windows-sys 0.61.2",
  "wslib-error",
