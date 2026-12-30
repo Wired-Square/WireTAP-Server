@@ -340,7 +340,7 @@ impl IngestServer {
             tracing::warn!("ingest client {peer}: database '{database}': {e}");
             return Err(match e {
                 DbError::Refused(_) => HELLO_BAD_DATABASE,
-                DbError::Unavailable(_) => HELLO_UNAVAILABLE,
+                DbError::NotReady(_) | DbError::Unavailable(_) => HELLO_UNAVAILABLE,
             });
         }
 

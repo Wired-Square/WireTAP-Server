@@ -19,6 +19,8 @@ use wiretap_model::Protocol;
 use wslib_can::CanFlags;
 use wslib_wiretap_protocol::ingest::{RecordFields, RecordKind, ID_ARB_MASK};
 
+use crate::failure::Failure;
+
 /// One row of `capture_frame`, whichever protocol it came off. A column the
 /// row's protocol has no answer for is NULL, and
 /// `capture_frame_protocol_columns_check` holds each protocol to its own.
@@ -127,12 +129,12 @@ impl<T: std::fmt::Display> std::fmt::Display for Nullable<T> {
 #[derive(Debug)]
 pub struct CopyError {
     pub code: Option<SqlState>,
-    message: String,
+    failure: Failure,
 }
 
 impl std::fmt::Display for CopyError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
+        self.failure.fmt(f)
     }
 }
 
@@ -140,7 +142,7 @@ impl CopyError {
     fn postgres(what: &'static str) -> impl FnOnce(tokio_postgres::Error) -> Self {
         move |e| Self {
             code: e.code().cloned(),
-            message: format!("{what}: {e}"),
+            failure: Failure::new(format!("{what}: {e}"), e),
         }
     }
 }
@@ -154,9 +156,9 @@ pub fn refused_the_rows(code: Option<&SqlState>) -> bool {
 impl From<CopyError> for crate::sql::QueryError {
     fn from(e: CopyError) -> Self {
         if refused_the_rows(e.code.as_ref()) {
-            Self::BadRequest(e.message)
+            Self::BadRequest(e.failure.into())
         } else {
-            Self::Database(e.message)
+            Self::Database(e.failure)
         }
     }
 }
@@ -180,10 +182,11 @@ const CREATE_PENDING: &str = "CREATE TABLE IF NOT EXISTS public.capture_frame_pe
 const BUFFER_LOCK: i64 = 0x5754_4150_0001;
 const CREATE_PENDING_LOCK: i64 = 0x5754_4150_0002;
 
-fn pool_error(e: impl std::fmt::Display) -> CopyError {
+fn pool_error(e: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> CopyError {
+    let e = e.into();
     CopyError {
         code: None,
-        message: format!("pool: {e}"),
+        failure: Failure::new(format!("pool: {e}"), e),
     }
 }
 
@@ -237,7 +240,7 @@ pub async fn buffer_rows(
     if !locked {
         return Err(CopyError {
             code: None,
-            message: "the buffer is being drained; retry shortly".into(),
+            failure: String::from("the buffer is being drained; retry shortly").into(),
         });
     }
     let current = !held
@@ -423,7 +426,7 @@ fn copy_text(batch: &[FrameRow]) -> Result<String, CopyError> {
         // The SQLSTATE PostgreSQL gives the same refusal.
         let ts = DateTime::from_timestamp_micros(row.ts_us).ok_or_else(|| CopyError {
             code: Some(SqlState::DATETIME_FIELD_OVERFLOW),
-            message: format!("timestamp out of range: {}", row.ts_us),
+            failure: format!("timestamp out of range: {}", row.ts_us).into(),
         })?;
         // COPY text format: literal backslash is escaped, so bytea hex input
         // (\x…) is written as \\x…
@@ -578,7 +581,7 @@ mod tests {
         let classify = |code: Option<SqlState>| {
             QueryError::from(CopyError {
                 code,
-                message: "copy finish: db error".into(),
+                failure: String::from("copy finish: db error").into(),
             })
         };
         for code in [

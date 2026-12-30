@@ -19,6 +19,7 @@ use wslib_secret::Secret;
 
 use crate::archive::ImportError;
 use crate::config::Config;
+use crate::failure::Failure;
 use crate::ingest::writer::{self, CopyError, FrameRow, Written};
 use crate::schema;
 use crate::secrets;
@@ -115,13 +116,15 @@ pub use wslib_wiretap_protocol::ingest::valid_database_name;
 pub enum DbError {
     /// An invalid name, or a database that does not exist and will not be made.
     Refused(String),
-    /// An outage, or a schema check or migration in progress.
-    Unavailable(String),
+    /// A schema check, migration or import in progress or owed.
+    NotReady(String),
+    /// An outage.
+    Unavailable(Failure),
 }
 
-impl From<String> for DbError {
-    fn from(message: String) -> Self {
-        Self::Unavailable(message)
+impl From<Failure> for DbError {
+    fn from(failure: Failure) -> Self {
+        Self::Unavailable(failure)
     }
 }
 
@@ -137,12 +140,27 @@ pub enum MigrateRefusal {
     NotFound(String),
     /// Already current, already migrating, or not a capture database.
     Conflict(String),
-    Unavailable(String),
+    Unavailable(Failure),
 }
 
-impl From<String> for MigrateRefusal {
-    fn from(message: String) -> Self {
-        Self::Unavailable(message)
+impl From<Failure> for MigrateRefusal {
+    fn from(failure: Failure) -> Self {
+        Self::Unavailable(failure)
+    }
+}
+
+/// Why a rotated database password was not returned.
+#[derive(Debug)]
+pub enum RotationError {
+    /// It may be in force all the same, where the reply was lost.
+    Failed(Failure),
+    /// The new password is in force, and may not be in its file.
+    Unsaved(Failure),
+}
+
+impl From<Failure> for RotationError {
+    fn from(failure: Failure) -> Self {
+        Self::Failed(failure)
     }
 }
 
@@ -200,7 +218,8 @@ const REPLACED_PREFIX: &str = "__old_";
 impl std::fmt::Display for DbError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Refused(m) | Self::Unavailable(m) => f.write_str(m),
+            Self::Refused(m) | Self::NotReady(m) => f.write_str(m),
+            Self::Unavailable(e) => e.fmt(f),
         }
     }
 }
@@ -238,12 +257,15 @@ enum Unreached {
 }
 
 impl Unreached {
-    fn describe(self, database: &str) -> String {
+    fn describe(self, database: &str) -> Failure {
         match self {
-            Self::TimedOut => format!("connect to '{database}' timed out"),
-            Self::Failed(e) => format!(
-                "connect to '{database}' failed: {}",
-                schema::db_error_detail(&e)
+            Self::TimedOut => format!("connect to '{database}' timed out").into(),
+            Self::Failed(e) => Failure::new(
+                format!(
+                    "connect to '{database}' failed: {}",
+                    schema::db_error_detail(&e)
+                ),
+                e,
             ),
         }
     }
@@ -508,7 +530,7 @@ impl Databases {
             Route::Held(gate) => {
                 let swapping = gate.read().await;
                 if *swapping {
-                    return Err(WriteError::Db(DbError::Unavailable(format!(
+                    return Err(WriteError::Db(DbError::NotReady(format!(
                         "database '{name}' is being swapped for an imported archive; retry shortly"
                     ))));
                 }
@@ -571,7 +593,7 @@ impl Databases {
         if let Some(pool) = pools.get(name) {
             return Ok(pool.clone());
         }
-        let pool = self.build_pool(name)?;
+        let pool = self.build_pool(name).map_err(Failure::from)?;
         pools.insert(name.to_string(), pool.clone());
         Ok(pool)
     }
@@ -716,7 +738,7 @@ impl Databases {
         };
         // Already current on disk, migrated by hand: the run below is then the
         // cheap one that drains its buffer and serves it.
-        let at = self.probe_version(name).await?;
+        let at = self.probe_version(name).await.map_err(Failure::from)?;
         if at.is_none() {
             return Err(MigrateRefusal::Conflict(format!(
                 "database '{name}' holds no capture schema"
@@ -902,7 +924,7 @@ impl Databases {
     }
 
     /// One-off (non-pooled) connection, used for CREATE DATABASE and bootstrap.
-    pub async fn connect_raw(&self, database: &str) -> Result<tokio_postgres::Client, String> {
+    pub async fn connect_raw(&self, database: &str) -> Result<tokio_postgres::Client, Failure> {
         self.reach(database).await.map_err(|e| e.describe(database))
     }
 
@@ -925,7 +947,7 @@ impl Databases {
     /// password file is a rotation interrupted after its `ALTER ROLE` if it is
     /// the password that works, and promoted; otherwise one that never got
     /// that far, and discarded.
-    pub async fn reach_postgres(&self) -> Result<(), String> {
+    pub async fn reach_postgres(&self) -> Result<(), Failure> {
         let file = self.config.secret_files.pg_password.as_deref();
         let Some(file) = file.filter(|f| secrets::staged(f).exists()) else {
             return self.connect_raw("postgres").await.map(drop);
@@ -949,7 +971,7 @@ impl Databases {
             }
             Err(e) => Err(e.describe("postgres")),
             Ok(_) => wslib_file_atomic::discard(file, secrets::STAGED)
-                .map_err(|e| format!("{}: {e}", staged.display())),
+                .map_err(|e| Failure::new(format!("{}: {e}", staged.display()), e)),
         }
     }
 
@@ -958,18 +980,19 @@ impl Databases {
     /// is given: staged first, so a crash after the `ALTER ROLE` leaves it for
     /// [`Self::reach_postgres`] to promote. A failed `ALTER ROLE` leaves it
     /// too, since a lost reply may hide one that took.
-    pub async fn rotate_pg_password(&self, file: Option<&Path>) -> Result<Secret, String> {
+    pub async fn rotate_pg_password(&self, file: Option<&Path>) -> Result<Secret, RotationError> {
         let client = self.connect_raw("postgres").await?;
         // Every new connection waits while the write half is held.
         client
             .batch_execute("SET statement_timeout = '10s'")
             .await
-            .map_err(|e| schema::db_error_detail(&e))?;
+            .map_err(|e| Failure::new(schema::db_error_detail(&e), e))?;
         let password = Secret::new(secrets::random_hex());
         let staged = file
             .map(|file| {
-                secrets::stage(file, password.expose())
-                    .map_err(|e| format!("{}: {e}", secrets::staged(file).display()))
+                secrets::stage(file, password.expose()).map_err(|e| {
+                    Failure::new(format!("{}: {e}", secrets::staged(file).display()), e)
+                })
             })
             .transpose()?;
         let verifier = postgres_protocol::password::scram_sha_256(password.expose().as_bytes());
@@ -978,15 +1001,13 @@ impl Databases {
             .batch_execute(&format!("ALTER ROLE CURRENT_USER PASSWORD '{verifier}'"))
             .await
         {
-            return Err(format!(
-                "ALTER ROLE failed: {}",
-                schema::db_error_detail(&e)
-            ));
+            let what = format!("ALTER ROLE failed: {}", schema::db_error_detail(&e));
+            return Err(Failure::new(what, e).into());
         }
         *current = password.clone();
         drop(current);
         if let Some((file, staged)) = file.zip(staged) {
-            staged.promote().map_err(|e| match e {
+            let promoted = staged.promote().map_err(|e| match e {
                 PromoteError::Unmoved { staged, error } => format!(
                     "the password was changed but not saved ({error}); it is in {}, \
                      which the next start promotes",
@@ -1001,12 +1022,13 @@ impl Databases {
                     "the password was changed but not saved ({})",
                     Chain::new(&e)
                 ),
-            })?;
+            });
+            promoted.map_err(|e| RotationError::Unsaved(e.into()))?;
         }
         Ok(password)
     }
 
-    pub async fn database_exists(&self, name: &str) -> Result<bool, String> {
+    pub async fn database_exists(&self, name: &str) -> Result<bool, Failure> {
         let client = self.connect_raw("postgres").await?;
         let row = client
             .query_one(
@@ -1014,7 +1036,7 @@ impl Databases {
                 &[&name],
             )
             .await
-            .map_err(|e| format!("pg_database lookup failed: {e}"))?;
+            .map_err(|e| Failure::new(format!("pg_database lookup failed: {e}"), e))?;
         Ok(row.get(0))
     }
 
@@ -1091,7 +1113,7 @@ impl Databases {
             return Err(DbError::Refused(format!("invalid database name '{name}'")));
         }
         if self.importing(name).await {
-            return Err(DbError::Unavailable(being_imported(name)));
+            return Err(DbError::NotReady(being_imported(name)));
         }
         {
             let pools = self.pools.lock().await;
@@ -1118,8 +1140,10 @@ impl Databases {
 
     async fn pool_if_current(&self, name: &str) -> Result<Pool, DbError> {
         let mut pools = self.pools.lock().await;
-        self.require_current(name).await?;
-        let pool = self.build_pool(name)?;
+        self.require_current(name)
+            .await
+            .map_err(DbError::NotReady)?;
+        let pool = self.build_pool(name).map_err(Failure::from)?;
         pools.insert(name.to_string(), pool.clone());
         Ok(pool)
     }
@@ -1187,7 +1211,7 @@ impl Databases {
             return Ok(());
         }
         if self.importing(name).await {
-            return Err(DbError::Unavailable(being_imported(name)));
+            return Err(DbError::NotReady(being_imported(name)));
         }
         if !self.database_exists(name).await? {
             if !(allow_create && self.config.auto_create_databases) {
@@ -1195,7 +1219,7 @@ impl Databases {
                     "database '{name}' does not exist (auto-create disabled)"
                 )));
             }
-            self.create_database(name).await?;
+            self.create_database(name).await.map_err(Failure::from)?;
         }
         self.route(name).await.map(|_| ())
     }
@@ -1288,7 +1312,7 @@ impl Databases {
         };
         if let Err(e) = created.await {
             self.abandon_import(target).await;
-            return Err(ImportError::Unavailable(e));
+            return Err(e.into());
         }
         Ok(staging)
     }
@@ -1327,7 +1351,7 @@ impl Databases {
             let imports = self.imports.lock().await;
             let import = imports
                 .get(target)
-                .ok_or_else(|| ImportError::Unavailable(format!("no import into '{target}'")))?;
+                .ok_or_else(|| format!("no import into '{target}'"))?;
             (import.staging.clone(), import.held.clone())
         };
         let Some(gate) = held else {
@@ -1428,7 +1452,7 @@ impl Databases {
                 Err(e) if e.code() == Some(&SqlState::DUPLICATE_DATABASE) => {
                     return Err(ImportError::Conflict(schema::db_error_detail(&e)))
                 }
-                Err(e) => return Err(ImportError::Unavailable(schema::db_error_detail(&e))),
+                Err(e) => return Err(Failure::new(schema::db_error_detail(&e), e).into()),
             }
         }
     }

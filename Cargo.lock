@@ -2483,6 +2483,7 @@ dependencies = [
  "wslib-can",
  "wslib-error",
  "wslib-file-atomic",
+ "wslib-http-error",
  "wslib-secret",
  "wslib-telemetry",
  "wslib-wiretap-catalogue",
@@ -2752,6 +2753,7 @@ version = "0.2.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
 checksum = "385c3645e96ec78179fee3fa1d8da4eb044df766dc9df4f4c6b463fe33041385"
 dependencies = [
+ "axum",
  "http",
  "serde",
  "serde_json",

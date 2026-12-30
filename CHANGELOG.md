@@ -182,6 +182,14 @@ All notable changes to this project are documented here. Entries go under
   hash always names the view shown: a tab alone, an unknown tab or view, or a
   tab the role is not offered is rewritten in place, so Back never steps
   between two addresses for one screen.
+- **The gateway keeps a database's own error text out of its 5xx answers.** A
+  503 or 500 now says what could not be done, as in `{"error":"could not query
+  the database"}`, where it could name tables or hosts. The cause goes to the
+  gateway's log, as the `cause` field of the request's line. Statuses are
+  unchanged, a query refused for what it asked still says why, and a database
+  that is migrating or being imported still says so. A database password
+  that was changed but not saved is answered as `could not save the new
+  database password, which is already in force`, with the details in the log.
 
 ## [0.1.14] — 2026-10-31
 

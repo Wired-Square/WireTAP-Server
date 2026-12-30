@@ -8,6 +8,7 @@ mod console;
 
 pub use console::{bind as bind_app_socket, SocketPeer};
 
+use std::error::Error;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -21,7 +22,9 @@ use axum::{Extension, Json, Router};
 use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use wslib_telemetry::{LogLevel, LogRecord, LogSnapshot};
+use wslib_error::Chain;
+use wslib_http_error::ApiError;
+use wslib_telemetry::{foreign_error, LogLevel, LogRecord, LogSnapshot};
 use wslib_wiretap_gateway::{
     AssignCatalogue, AssignedCatalogue, AssignmentConflict, CatalogueRejected, DaemonList,
     StoredCatalogue, UnassignParams,
@@ -41,46 +44,30 @@ use crate::schema;
 use crate::sql;
 use crate::state::AppState;
 use crate::types::{
-    DatabaseInfo, ErrorBody, Event, EventPatch, EventsQuery, EventsResponse, FramesQuery, Health,
+    DatabaseInfo, Event, EventPatch, EventsQuery, EventsResponse, FramesQuery, Health,
     ImportResult, InventoryResponse, NewEvent, PayloadsParams, PayloadsResponse, ProtocolQuery,
     SignalResponse, TimeRangeQuery,
 };
 
 type St = Arc<AppState>;
 
-pub struct ApiError(StatusCode, String);
-
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
-        (self.0, Json(ErrorBody { error: self.1 })).into_response()
-    }
-}
-
-impl From<String> for ApiError {
-    fn from(msg: String) -> Self {
-        ApiError(StatusCode::BAD_REQUEST, msg)
-    }
-}
-
 impl From<sql::QueryError> for ApiError {
     fn from(e: sql::QueryError) -> Self {
         match e {
-            sql::QueryError::BadRequest(msg) => ApiError(StatusCode::BAD_REQUEST, msg),
-            sql::QueryError::Database(msg) => ApiError(StatusCode::SERVICE_UNAVAILABLE, msg),
+            sql::QueryError::BadRequest(msg) => ApiError::bad_request(msg),
+            sql::QueryError::Database(e) => ApiError::unavailable("query the database", e),
         }
     }
 }
 
-fn forbidden(msg: &str) -> ApiError {
-    ApiError(StatusCode::FORBIDDEN, msg.to_string())
-}
-
-fn not_found(msg: impl Into<String>) -> ApiError {
-    ApiError(StatusCode::NOT_FOUND, msg.into())
-}
-
-fn unavailable(msg: String) -> ApiError {
-    ApiError(StatusCode::SERVICE_UNAVAILABLE, msg)
+impl From<db::DbError> for ApiError {
+    fn from(e: db::DbError) -> Self {
+        match e {
+            db::DbError::Refused(m) => ApiError::not_found(m),
+            db::DbError::NotReady(m) => ApiError::new(StatusCode::SERVICE_UNAVAILABLE, m),
+            db::DbError::Unavailable(e) => ApiError::unavailable("reach the database", e),
+        }
+    }
 }
 
 pub fn router(state: St, config: &Config) -> Router {
@@ -246,8 +233,8 @@ fn polled(routes: MethodRouter<St>) -> MethodRouter<St> {
     routes.layer(middleware::from_fn(mark_routine))
 }
 
-/// Method, path, status, duration, peer, key *name* or console user. Never a
-/// header.
+/// Method, path, status, duration, peer, key *name* or console user, and what
+/// a 5xx withheld from the caller. Never a header.
 async fn access_log_mw(req: Request, next: Next) -> Response {
     let peer = match req.extensions().get::<ConnectInfo<std::net::SocketAddr>>() {
         Some(ConnectInfo(addr)) => addr.to_string(),
@@ -260,8 +247,14 @@ async fn access_log_mw(req: Request, next: Next) -> Response {
     let uri = req.uri().clone();
     let started = Instant::now();
 
-    let response = next.run(req).await;
+    let mut response = next.run(req).await;
 
+    let withheld = response.extensions_mut().remove::<ApiError>();
+    let what = withheld.as_ref().and_then(ApiError::what);
+    let cause = withheld
+        .as_ref()
+        .and_then(Error::source)
+        .map(|cause| foreign_error(&Chain::new(cause)));
     let status = response.status().as_u16();
     let ms = started.elapsed().as_millis();
     let who = match response.extensions().get::<KeyInfo>() {
@@ -274,7 +267,11 @@ async fn access_log_mw(req: Request, next: Next) -> Response {
     };
     let routine = response.extensions().get::<Routine>().is_some();
     if status >= 500 {
-        tracing::error!("{method} {uri} {status} {ms}ms peer={peer} {who}");
+        tracing::error!(
+            what,
+            cause,
+            "{method} {uri} {status} {ms}ms peer={peer} {who}"
+        );
     } else if status >= 400 {
         tracing::warn!("{method} {uri} {status} {ms}ms peer={peer} {who}");
     } else if routine {
@@ -289,7 +286,7 @@ async fn auth_mw(
     State(state): State<St>,
     mut req: Request,
     next: Next,
-) -> Result<Response, Unauthenticated> {
+) -> Result<Response, ApiError> {
     let info = match req.extensions().get::<OnAppSocket>() {
         Some(&OnAppSocket { from_console }) => console_caller(from_console, req.headers())?,
         None => {
@@ -311,50 +308,22 @@ async fn auth_mw(
     Ok(response)
 }
 
-enum Unauthenticated {
-    Refused(ApiError),
-    TooManyAttempts(wslib_auth::TooManyAttempts),
-}
-
-impl From<ApiError> for Unauthenticated {
-    fn from(refused: ApiError) -> Self {
-        Self::Refused(refused)
-    }
-}
-
-impl IntoResponse for Unauthenticated {
-    fn into_response(self) -> Response {
-        match self {
-            Self::Refused(refused) => refused.into_response(),
-            Self::TooManyAttempts(refusal) => {
-                let seconds = refusal.retry_after.as_millis().div_ceil(1000).to_string();
-                (
-                    [(header::RETRY_AFTER, seconds)],
-                    ApiError(StatusCode::TOO_MANY_REQUESTS, refusal.to_string()),
-                )
-                    .into_response()
-            }
-        }
-    }
-}
-
 async fn key_caller(
     state: &St,
     peer: std::net::IpAddr,
     headers: &axum::http::HeaderMap,
-) -> Result<KeyInfo, Unauthenticated> {
-    let unauthorised = |msg: &str| ApiError(StatusCode::UNAUTHORIZED, msg.into()).into();
+) -> Result<KeyInfo, ApiError> {
     let key = headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
-        .ok_or_else(|| unauthorised("missing bearer token"))?;
+        .ok_or_else(|| ApiError::unauthorised("missing bearer token"))?;
     state
         .keys
         .validate_from(peer, key)
         .await
-        .map_err(Unauthenticated::TooManyAttempts)?
-        .ok_or_else(|| unauthorised("invalid API key"))
+        .map_err(|refusal| ApiError::too_many_requests(refusal.to_string(), refusal.retry_after))?
+        .ok_or_else(|| ApiError::unauthorised("invalid API key"))
 }
 
 /// Only the console's assertion counts on the app socket: anybody else there is
@@ -363,15 +332,14 @@ fn console_caller(
     from_console: bool,
     headers: &axum::http::HeaderMap,
 ) -> Result<KeyInfo, ApiError> {
-    let unauthorised = |msg: &str| ApiError(StatusCode::UNAUTHORIZED, msg.into());
     if !from_console {
-        return Err(unauthorised(
+        return Err(ApiError::unauthorised(
             "only the console may call this on the app socket",
         ));
     }
     let identity = console::asserted(headers)
-        .map_err(|why| ApiError(StatusCode::BAD_REQUEST, why))?
-        .ok_or_else(|| unauthorised("missing Appliance-Identity"))?;
+        .map_err(ApiError::bad_request)?
+        .ok_or_else(|| ApiError::unauthorised("missing Appliance-Identity"))?;
     Ok(KeyInfo {
         id: 0,
         name: format!("console:{}", identity.username),
@@ -391,7 +359,7 @@ async fn refuse_gateway_database_mw(
     match params.iter().find(|(name, _)| *name == "db") {
         Some((_, db)) if state.dbs.is_gateway_database(db) => {
             read_refused_upload(req.into_body()).await;
-            forbidden(&db::protected(db)).into_response()
+            ApiError::forbidden(db::protected(db)).into_response()
         }
         _ => next.run(req).await,
     }
@@ -425,11 +393,11 @@ async fn whoami(Extension(key): Extension<KeyInfo>) -> Json<serde_json::Value> {
 /// pinned key may only see its own database.
 fn check_read(key: &KeyInfo, db: &str) -> Result<(), ApiError> {
     if !key.role.allows_read() {
-        return Err(forbidden("key role does not allow reads"));
+        return Err(ApiError::forbidden("key role does not allow reads"));
     }
     if let Some(pin) = &key.database_pin {
         if pin != db {
-            return Err(forbidden("key is pinned to another database"));
+            return Err(ApiError::forbidden("key is pinned to another database"));
         }
     }
     Ok(())
@@ -437,7 +405,7 @@ fn check_read(key: &KeyInfo, db: &str) -> Result<(), ApiError> {
 
 fn check_admin(key: &KeyInfo) -> Result<(), ApiError> {
     if !key.role.allows_admin() {
-        return Err(forbidden("admin role required"));
+        return Err(ApiError::forbidden("admin role required"));
     }
     Ok(())
 }
@@ -456,7 +424,7 @@ fn check_admin_reauthenticated(key: &KeyInfo) -> Result<(), ApiError> {
                 user = %user.username,
                 "re-authentication refused: the password was not confirmed recently"
             );
-            Err(forbidden(&format!(
+            Err(ApiError::forbidden(format!(
                 "{} in the last {} minutes",
                 console::STALE_PROOF,
                 console::REAUTHENTICATION_WINDOW.num_minutes()
@@ -467,10 +435,10 @@ fn check_admin_reauthenticated(key: &KeyInfo) -> Result<(), ApiError> {
 }
 
 async fn client_for(state: &St, db: &str) -> Result<deadpool_postgres::Object, ApiError> {
-    let pool = state.dbs.pool(db).await.map_err(not_found)?;
+    let pool = state.dbs.pool(db).await.map_err(ApiError::not_found)?;
     pool.get()
         .await
-        .map_err(|e| ApiError(StatusCode::SERVICE_UNAVAILABLE, format!("pool: {e}")))
+        .map_err(|e| ApiError::unavailable("reach the database", e))
 }
 
 // ---------------------------------------------------------------------------
@@ -569,10 +537,9 @@ async fn refresh_rollup(
         state.dbs.schema_states().await.get(&db),
         Some(db::DbSchemaState::Current { .. })
     ) {
-        return Err(ApiError(
-            StatusCode::CONFLICT,
-            format!("database '{db}' is not at the current schema"),
-        ));
+        return Err(ApiError::conflict(format!(
+            "database '{db}' is not at the current schema"
+        )));
     }
     let dbs = state.dbs.clone();
     let name = db.clone();
@@ -592,9 +559,9 @@ async fn migrate_database(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     check_admin(&key)?;
     state.dbs.start_migration(&db).await.map_err(|e| match e {
-        db::MigrateRefusal::NotFound(m) => not_found(m),
-        db::MigrateRefusal::Conflict(m) => ApiError(StatusCode::CONFLICT, m),
-        db::MigrateRefusal::Unavailable(m) => unavailable(m),
+        db::MigrateRefusal::NotFound(m) => ApiError::not_found(m),
+        db::MigrateRefusal::Conflict(m) => ApiError::conflict(m),
+        db::MigrateRefusal::Unavailable(e) => ApiError::unavailable("start the migration", e),
     })?;
     Ok(Json(json!({ "status": "started" })))
 }
@@ -625,13 +592,13 @@ async fn list_databases(
     Extension(key): Extension<KeyInfo>,
 ) -> Result<Json<DatabaseRows>, ApiError> {
     if !key.role.allows_read() {
-        return Err(forbidden("key role does not allow reads"));
+        return Err(ApiError::forbidden("key role does not allow reads"));
     }
     let client = state
         .dbs
         .connect_raw("postgres")
         .await
-        .map_err(ApiError::from)?;
+        .map_err(ApiError::bad_request)?;
     let rows = client
         .query(
             "SELECT datname, pg_database_size(datname) AS size_bytes FROM pg_database \
@@ -639,7 +606,7 @@ async fn list_databases(
             &[],
         )
         .await
-        .map_err(|e| ApiError::from(format!("database list failed: {e}")))?;
+        .map_err(|e| ApiError::bad_request(format!("database list failed: {e}")))?;
     let states = state.dbs.schema_states().await;
     let rebuilding = state.dbs.rollup_rebuilds().await;
     let buffered = state.dbs.buffered_rows().await;
@@ -712,13 +679,13 @@ async fn create_database(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     check_admin(&key)?;
     if state.dbs.is_gateway_database(&body.name) {
-        return Err(forbidden(&db::protected(&body.name)));
+        return Err(ApiError::forbidden(db::protected(&body.name)));
     }
     state
         .dbs
         .create_database(&body.name)
         .await
-        .map_err(ApiError::from)?;
+        .map_err(ApiError::bad_request)?;
     Ok(Json(json!({ "created": body.name })))
 }
 
@@ -730,31 +697,26 @@ async fn delete_database(
     check_admin_reauthenticated(&key)?;
     // Refuse while a device is actively ingesting into this database.
     if state.sessions.list().await.iter().any(|s| s.database == db) {
-        return Err(ApiError(
-            StatusCode::CONFLICT,
-            format!("database '{db}' is being ingested — stop the device first"),
-        ));
+        return Err(ApiError::conflict(format!(
+            "database '{db}' is being ingested — stop the device first"
+        )));
     }
     if matches!(
         state.dbs.schema_states().await.get(&db),
         Some(db::DbSchemaState::Migrating { .. })
     ) {
-        return Err(ApiError(
-            StatusCode::CONFLICT,
-            format!("database '{db}' is migrating"),
-        ));
+        return Err(ApiError::conflict(format!("database '{db}' is migrating")));
     }
     if state.dbs.import_busy().await.contains_key(&db) {
-        return Err(ApiError(
-            StatusCode::CONFLICT,
-            format!("database '{db}' is being imported from an archive"),
-        ));
+        return Err(ApiError::conflict(format!(
+            "database '{db}' is being imported from an archive"
+        )));
     }
     state
         .dbs
         .delete_database(&db)
         .await
-        .map_err(ApiError::from)?;
+        .map_err(ApiError::bad_request)?;
     Ok(Json(json!({ "deleted": db })))
 }
 
@@ -873,7 +835,7 @@ async fn events_update(
     events::update(&client, id, &patch)
         .await?
         .map(Json)
-        .ok_or_else(|| not_found("event not found"))
+        .ok_or_else(|| ApiError::not_found("event not found"))
 }
 
 async fn events_delete(
@@ -886,7 +848,7 @@ async fn events_delete(
     if events::delete(&client, id).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {
-        Err(not_found("event not found"))
+        Err(ApiError::not_found("event not found"))
     }
 }
 
@@ -989,13 +951,13 @@ async fn cancel_query(
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     if !key.role.allows_read() {
-        return Err(forbidden("key role does not allow reads"));
+        return Err(ApiError::forbidden("key role does not allow reads"));
     }
-    let cancelled = running::cancel(&id).await?;
+    let cancelled = running::cancel(&id).await.map_err(ApiError::bad_request)?;
     if cancelled {
         Ok(Json(json!({ "cancelled": id })))
     } else {
-        Err(not_found(format!("query not found: {id}")))
+        Err(ApiError::not_found(format!("query not found: {id}")))
     }
 }
 
@@ -1059,11 +1021,11 @@ async fn import_capture(
     req: Request<Body>,
 ) -> Result<Json<ImportResult>, ApiError> {
     if !(key.role.allows_ingest() || key.role.allows_admin()) {
-        return Err(forbidden("ingest or admin role required"));
+        return Err(ApiError::forbidden("ingest or admin role required"));
     }
     if let Some(pin) = &key.database_pin {
         if pin != &db {
-            return Err(forbidden("key is pinned to another database"));
+            return Err(ApiError::forbidden("key is pinned to another database"));
         }
     }
     let t0 = Instant::now();
@@ -1072,15 +1034,15 @@ async fn import_capture(
         stream
             .try_next()
             .await
-            .map_err(|e| ApiError::from(format!("body read failed: {e}")))
+            .map_err(|e| ApiError::bad_request(format!("body read failed: {e}")))
     };
     let mut pending: Vec<u8> = Vec::new();
     let header = loop {
-        if let Some(n) = parse_header(&pending)? {
+        if let Some(n) = parse_header(&pending).map_err(ApiError::bad_request)? {
             break n;
         }
         let Some(bytes) = next_chunk().await? else {
-            return Err(ApiError::from(format!(
+            return Err(ApiError::bad_request(format!(
                 "import body ends before its {BODY_HEADER}-byte header"
             )));
         };
@@ -1091,7 +1053,7 @@ async fn import_capture(
         .dbs
         .ensure_database(&db, q.create)
         .await
-        .map_err(not_found)?;
+        .map_err(ApiError::not_found)?;
     let pool = match state.dbs.pool(&db).await {
         Ok(pool) => pool,
         Err(e) => return Err(refused_import(&state.dbs, &db, e).await),
@@ -1100,7 +1062,7 @@ async fn import_capture(
     let mut rows: Vec<FrameRow> = Vec::with_capacity(IMPORT_CHUNK_ROWS);
     let mut imported: u64 = 0;
     loop {
-        let read = import_rows(&pending, &mut rows)?;
+        let read = import_rows(&pending, &mut rows).map_err(ApiError::bad_request)?;
         pending.drain(..read);
         let chunk = next_chunk().await?;
         if rows.len() >= IMPORT_CHUNK_ROWS || (chunk.is_none() && !rows.is_empty()) {
@@ -1114,7 +1076,7 @@ async fn import_capture(
         pending.extend_from_slice(&bytes);
     }
     if !pending.is_empty() {
-        return Err(ApiError::from(format!(
+        return Err(ApiError::bad_request(format!(
             "truncated record: {} trailing bytes",
             pending.len()
         )));
@@ -1130,16 +1092,12 @@ async fn import_capture(
 /// who can migrate the database first.
 async fn refused_import(dbs: &db::Databases, name: &str, e: db::DbError) -> ApiError {
     use db::DbSchemaState::*;
-    let conflict = |m: String| ApiError(StatusCode::CONFLICT, m);
     match dbs.schema_states().await.get(name) {
-        Some(Migrating { .. }) => conflict(format!("database '{name}' is migrating")),
-        Some(Pending { .. } | Failed { .. }) => conflict(format!(
+        Some(Migrating { .. }) => ApiError::conflict(format!("database '{name}' is migrating")),
+        Some(Pending { .. } | Failed { .. }) => ApiError::conflict(format!(
             "database '{name}' is waiting for migration; migrate it first"
         )),
-        _ => match e {
-            db::DbError::Refused(m) => not_found(m),
-            db::DbError::Unavailable(m) => unavailable(m),
-        },
+        _ => e.into(),
     }
 }
 
@@ -1177,11 +1135,11 @@ impl WindowQuery {
             (Some(from_us), Some(to_us)) if from_us < to_us => {
                 Ok(Some(archive::Window { from_us, to_us }))
             }
-            (Some(_), Some(_)) => Err(ApiError::from(
-                "the window's from_us must be before its to_us".to_string(),
+            (Some(_), Some(_)) => Err(ApiError::bad_request(
+                "the window's from_us must be before its to_us",
             )),
-            _ => Err(ApiError::from(
-                "a window needs both from_us and to_us".to_string(),
+            _ => Err(ApiError::bad_request(
+                "a window needs both from_us and to_us",
             )),
         }
     }
@@ -1197,11 +1155,9 @@ async fn export_estimate(
     check_admin(&key)?;
     let window = q.window()?;
     let client = client_for(&state, &db).await?;
-    Ok(Json(
-        archive::estimate(&client, window)
-            .await
-            .map_err(unavailable)?,
-    ))
+    Ok(Json(archive::estimate(&client, window).await.map_err(
+        |e| ApiError::unavailable("estimate the export", e),
+    )?))
 }
 
 /// A single-use link the browser then navigates to, for a minute.
@@ -1216,9 +1172,9 @@ async fn export_start(
     let client = client_for(&state, &db).await?;
     let estimate = archive::estimate(&client, window)
         .await
-        .map_err(unavailable)?;
+        .map_err(|e| ApiError::unavailable("estimate the export", e))?;
     if estimate.empty {
-        return Err(ApiError::from(format!(
+        return Err(ApiError::bad_request(format!(
             "database '{db}' holds nothing in that window to export"
         )));
     }
@@ -1233,15 +1189,8 @@ async fn export_download(
     let link = state
         .exports
         .redeem(&token)
-        .ok_or_else(|| not_found("this export link is unknown, used or expired"))?;
-    let client = state
-        .dbs
-        .connect_current(&link.database)
-        .await
-        .map_err(|e| match e {
-            db::DbError::Refused(m) => not_found(m),
-            db::DbError::Unavailable(m) => unavailable(m),
-        })?;
+        .ok_or_else(|| ApiError::not_found("this export link is unknown, used or expired"))?;
+    let client = state.dbs.connect_current(&link.database).await?;
     let (out, chunks) = tokio::sync::mpsc::channel(4);
     tokio::spawn(archive::export(
         client,
@@ -1299,12 +1248,12 @@ async fn import_archive(
     // finished or undone, never between.
     let imported = tokio::spawn(archive::import(state.dbs.clone(), db, q.replace, reader))
         .await
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(|e| ApiError::internal("finish the import", e))?;
     imported.map(Json).map_err(|e| match e {
-        ImportError::BadRequest(m) => ApiError(StatusCode::BAD_REQUEST, m),
-        ImportError::NotFound(m) => not_found(m),
-        ImportError::Conflict(m) => ApiError(StatusCode::CONFLICT, m),
-        ImportError::Unavailable(m) => unavailable(m),
+        ImportError::BadRequest(m) => ApiError::bad_request(m),
+        ImportError::NotFound(m) => ApiError::not_found(m),
+        ImportError::Conflict(m) => ApiError::conflict(m),
+        ImportError::Unavailable(e) => ApiError::unavailable("import the archive", e),
     })
 }
 
@@ -1317,7 +1266,9 @@ async fn keys_list(
     Extension(key): Extension<KeyInfo>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     check_admin(&key)?;
-    Ok(Json(json!({ "keys": state.keys.list().await? })))
+    Ok(Json(
+        json!({ "keys": state.keys.list().await.map_err(ApiError::bad_request)? }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -1334,11 +1285,12 @@ async fn keys_create(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     check_admin_reauthenticated(&key)?;
     let role = Role::parse(&body.role)
-        .ok_or_else(|| ApiError::from(format!("unknown role '{}'", body.role)))?;
+        .ok_or_else(|| ApiError::bad_request(format!("unknown role '{}'", body.role)))?;
     let (id, plaintext) = state
         .keys
         .create(&body.name, role, body.database_pin.as_deref())
-        .await?;
+        .await
+        .map_err(ApiError::bad_request)?;
     // Plaintext is returned ONCE and never stored
     Ok(Json(json!({ "id": id, "key": plaintext })))
 }
@@ -1349,10 +1301,15 @@ async fn keys_disable(
     Path(id): Path<i64>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     check_admin(&key)?;
-    if state.keys.set_disabled(id, true).await? {
+    if state
+        .keys
+        .set_disabled(id, true)
+        .await
+        .map_err(ApiError::bad_request)?
+    {
         Ok(Json(json!({ "disabled": id })))
     } else {
-        Err(not_found(format!(
+        Err(ApiError::not_found(format!(
             "key not found or already disabled: {id}"
         )))
     }
@@ -1364,10 +1321,17 @@ async fn keys_enable(
     Path(id): Path<i64>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     check_admin(&key)?;
-    if state.keys.set_disabled(id, false).await? {
+    if state
+        .keys
+        .set_disabled(id, false)
+        .await
+        .map_err(ApiError::bad_request)?
+    {
         Ok(Json(json!({ "enabled": id })))
     } else {
-        Err(not_found(format!("key not found or not disabled: {id}")))
+        Err(ApiError::not_found(format!(
+            "key not found or not disabled: {id}"
+        )))
     }
 }
 
@@ -1377,13 +1341,12 @@ async fn keys_rotate(
     Path(id): Path<i64>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     check_admin_reauthenticated(&key)?;
-    match state.keys.rotate(id).await? {
+    match state.keys.rotate(id).await.map_err(ApiError::bad_request)? {
         KeyRotation::Rotated(plaintext) => Ok(Json(json!({ "id": id, "key": plaintext }))),
-        KeyRotation::NotFound => Err(not_found(format!("key not found: {id}"))),
-        KeyRotation::Disabled => Err(ApiError(
-            StatusCode::CONFLICT,
-            format!("key {id} is disabled; enable it before rotating it"),
-        )),
+        KeyRotation::NotFound => Err(ApiError::not_found(format!("key not found: {id}"))),
+        KeyRotation::Disabled => Err(ApiError::conflict(format!(
+            "key {id} is disabled; enable it before rotating it"
+        ))),
     }
 }
 
@@ -1407,10 +1370,15 @@ async fn keys_edit(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     check_admin(&key)?;
     let pin = body.database_pin.as_ref().map(Option::as_deref);
-    if state.keys.edit(id, body.name.as_deref(), pin).await? {
+    if state
+        .keys
+        .edit(id, body.name.as_deref(), pin)
+        .await
+        .map_err(ApiError::bad_request)?
+    {
         Ok(Json(json!({ "edited": id })))
     } else {
-        Err(not_found(format!("key not found: {id}")))
+        Err(ApiError::not_found(format!("key not found: {id}")))
     }
 }
 
@@ -1420,10 +1388,10 @@ async fn keys_delete(
     Path(id): Path<i64>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     check_admin_reauthenticated(&key)?;
-    if state.keys.delete(id).await? {
+    if state.keys.delete(id).await.map_err(ApiError::bad_request)? {
         Ok(Json(json!({ "deleted": id })))
     } else {
-        Err(not_found(format!("key not found: {id}")))
+        Err(ApiError::not_found(format!("key not found: {id}")))
     }
 }
 
@@ -1465,7 +1433,13 @@ async fn rotate_db_password(
         .dbs
         .rotate_pg_password(file)
         .await
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        .map_err(|e| match e {
+            db::RotationError::Failed(e) => ApiError::internal("rotate the database password", e),
+            db::RotationError::Unsaved(e) => ApiError::internal(
+                "save the new database password, which is already in force",
+                e,
+            ),
+        })?;
     tracing::warn!("{} rotated the database password", key.name);
     Ok(Json(Rotated {
         secret: password.expose().into(),
@@ -1492,13 +1466,11 @@ async fn rotate_admin_key(
         .keys
         .rotate_bootstrap_key(file)
         .await
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e))?
+        .map_err(|e| ApiError::internal("rotate the admin key", e))?
         .ok_or_else(|| {
-            ApiError(
-                StatusCode::CONFLICT,
+            ApiError::conflict(
                 "no admin key is configured (WIRETAP_ADMIN_KEY or WIRETAP_ADMIN_KEY_FILE) \
-                 for a new one to replace"
-                    .into(),
+                 for a new one to replace",
             )
         })?;
     tracing::warn!("{} rotated the admin key", key.name);
@@ -1544,7 +1516,9 @@ impl IntoResponse for AssignError {
                 let body = AssignmentConflict { error, current };
                 (StatusCode::CONFLICT, Json(body)).into_response()
             }
-            AssignError::Database(e) => unavailable(e).into_response(),
+            AssignError::Database(e) => {
+                ApiError::unavailable("change the assignment", e).into_response()
+            }
         }
     }
 }
@@ -1554,7 +1528,9 @@ async fn daemons(
     Extension(key): Extension<KeyInfo>,
 ) -> Result<Json<DaemonList>, ApiError> {
     check_admin(&key)?;
-    Ok(Json(state.catalogs.daemons().await.map_err(unavailable)?))
+    Ok(Json(state.catalogs.daemons().await.map_err(|e| {
+        ApiError::unavailable("read the daemons", e)
+    })?))
 }
 
 async fn assignments_put(
@@ -1600,15 +1576,15 @@ async fn catalog_get(
     let blob_sha = hex::decode(&sha)
         .ok()
         .and_then(|b| <[u8; 20]>::try_from(b).ok())
-        .ok_or_else(|| ApiError::from(format!("{sha:?} is not a SHA-1")))?;
+        .ok_or_else(|| ApiError::bad_request(format!("{sha:?} is not a SHA-1")))?;
     let stored = state
         .catalogs
         .stored(&blob_sha)
         .await
-        .map_err(unavailable)?;
+        .map_err(|e| ApiError::unavailable("read the catalogue", e))?;
     stored
         .map(Json)
-        .ok_or_else(|| not_found(format!("no catalogue {sha}")))
+        .ok_or_else(|| ApiError::not_found(format!("no catalogue {sha}")))
 }
 
 #[derive(Deserialize)]
@@ -1625,7 +1601,12 @@ async fn logs(
     Query(q): Query<LogsQuery>,
 ) -> Result<Json<LogSnapshot>, ApiError> {
     check_admin(&key)?;
-    let level = q.level.as_deref().map(log_level).transpose()?;
+    let level = q
+        .level
+        .as_deref()
+        .map(log_level)
+        .transpose()
+        .map_err(ApiError::bad_request)?;
     let mut snapshot = state.logs.snapshot();
     keep_newest(&mut snapshot.records, level, q.limit.unwrap_or(200));
     Ok(Json(snapshot))
@@ -1648,10 +1629,12 @@ fn keep_newest(records: &mut Vec<Arc<LogRecord>>, min: Option<LogLevel>, limit: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::failure::Failure;
     use bytes::Bytes;
     use std::collections::HashMap;
     use std::time::Instant;
     use wslib_can::CanFrame;
+    use wslib_wiretap_gateway::ErrorBody;
     use wslib_wiretap_protocol::import;
     use wslib_wiretap_protocol::ingest::RecordFields;
 
@@ -1737,16 +1720,111 @@ mod tests {
         assert!(!schema_consensus(&s).contains("site_a_can"));
     }
 
-    #[test]
-    fn a_query_blames_the_client_only_for_its_request() {
-        let status = |e| ApiError::from(e).into_response().status();
+    async fn answered(e: impl Into<ApiError>) -> (u16, String) {
+        let response = e.into().into_response();
+        let status = response.status().as_u16();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await;
+        (status, String::from_utf8(body.unwrap().to_vec()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_query_blames_the_client_only_for_its_request() {
         assert_eq!(
-            status(sql::QueryError::BadRequest("bad cursor".into())),
-            StatusCode::BAD_REQUEST
+            answered(sql::QueryError::BadRequest("bad cursor".into())).await,
+            (400, r#"{"error":"bad cursor"}"#.into())
         );
+        let failed = Failure::from("Query failed: db error".to_string());
         assert_eq!(
-            status(sql::QueryError::Database("Query failed: db error".into())),
-            StatusCode::SERVICE_UNAVAILABLE
+            answered(sql::QueryError::Database(failed)).await,
+            (503, r#"{"error":"could not query the database"}"#.into())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_database_not_ready_says_so_and_an_outage_keeps_its_cause_back() {
+        assert_eq!(
+            answered(db::DbError::NotReady("'archive' is migrating".into())).await,
+            (503, r#"{"error":"'archive' is migrating"}"#.into())
+        );
+        let outage = Failure::from("connect to 'archive' failed".to_string());
+        assert_eq!(
+            answered(db::DbError::Unavailable(outage)).await,
+            (503, r#"{"error":"could not reach the database"}"#.into())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_database_failure_reaches_the_log_and_not_the_caller_on_either_listener() {
+        let logs = wslib_telemetry::Logs::new(&["wiretap_backend"]);
+        let _logging = tracing::subscriber::set_default(logs.subscriber());
+        let (socket, tcp) = gateway_on_app_socket("withheld", 0).await;
+
+        let (status, _, by_key) = exchange(
+            tcp,
+            "GET",
+            "/v1/admin/daemons",
+            Some("bootstrap"),
+            "text/plain",
+            b"",
+        )
+        .await;
+        assert_eq!(status, 503);
+        let path = format!("{BASE}/v1/admin/daemons");
+        let (status, by_console) = over_socket(&socket, &path, &asserting("admin")).await;
+        assert_eq!(status, 503);
+        for body in [by_key, by_console] {
+            assert_eq!(body, r#"{"error":"could not read the daemons"}"#);
+        }
+
+        let causes: Vec<String> = logs
+            .snapshot()
+            .records
+            .iter()
+            .filter(|r| r.message.contains("/v1/admin/daemons 503"))
+            .flat_map(|r| r.fields.clone())
+            .filter_map(|(name, cause)| (name == "cause").then_some(cause))
+            .collect();
+        assert_eq!(causes.len(), 2, "{causes:?}");
+        for cause in causes {
+            let connecting = "connect to 'wiretap' failed: error connecting to server: ";
+            assert!(cause.starts_with(connecting), "{cause}");
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TimescaleDB; see live_databases"]
+    async fn a_query_postgres_fails_is_logged_in_its_words_and_one_it_refuses_is_answered() {
+        let logs = wslib_telemetry::Logs::new(&["wiretap_backend"]);
+        let _logging = tracing::subscriber::set_default(logs.subscriber());
+        let name = db::tests::fresh_database("p_withheld", "").await;
+        let dbs = db::tests::live_databases(true);
+        dbs.migrate_one(&name).await.unwrap();
+        db::tests::run(&name, "DROP TABLE events").await;
+        let at = gateway(dbs).await;
+        let events = format!("/v1/db/{name}/events");
+        let key = Some("bootstrap");
+
+        let (status, body) = request_to(at, "GET", &events, key, None).await;
+        assert_eq!(
+            (status, body),
+            (503, json!({ "error": "could not query the database" }))
+        );
+        let records = logs.snapshot().records;
+        let cause = records
+            .iter()
+            .flat_map(|r| &r.fields)
+            .find_map(|(name, cause)| (name == "cause").then_some(cause))
+            .unwrap();
+        assert_eq!(
+            cause,
+            "event list failed: ERROR: relation \"public.events\" does not exist"
+        );
+
+        let frames = format!("/v1/db/{name}/frames?start=yesterdayish");
+        let (status, body) = request_to(at, "GET", &frames, key, None).await;
+        assert_eq!(
+            (status, body),
+            (400, json!({ "error": "Frame query failed: db error" }))
         );
     }
 
@@ -2632,6 +2710,7 @@ mod tests {
         assert_eq!(whoami("bootstrap").await.0, 200);
         let (status, head, body) = whoami("wrong").await;
         assert_eq!(status, 429, "{body}");
+        assert!(body.starts_with(r#"{"error":""#), "{body}");
         let retry_after: u64 = head
             .lines()
             .find_map(|line| line.strip_prefix("retry-after: "))

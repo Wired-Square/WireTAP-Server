@@ -11,7 +11,7 @@ use crate::sql::QueryError;
 use crate::types::{Event, EventPatch, NewEvent};
 
 fn failed(what: &str) -> impl FnOnce(tokio_postgres::Error) -> QueryError + '_ {
-    move |e| QueryError::postgres(format!("{what}: {}", db_error_detail(&e)), &e)
+    move |e| QueryError::postgres(format!("{what}: {}", db_error_detail(&e)), e)
 }
 
 const COLUMNS: &str = "id, ts, duration_us, note, created_at, updated_at";

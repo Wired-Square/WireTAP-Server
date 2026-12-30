@@ -14,6 +14,7 @@ use tokio::sync::mpsc;
 use tokio_postgres::{Client, IsolationLevel};
 
 use crate::db::Databases;
+use crate::failure::Failure;
 use crate::ingest::writer::refused_the_rows;
 use crate::schema;
 
@@ -98,12 +99,18 @@ pub enum ImportError {
     BadRequest(String),
     NotFound(String),
     Conflict(String),
-    Unavailable(String),
+    Unavailable(Failure),
+}
+
+impl From<Failure> for ImportError {
+    fn from(failure: Failure) -> Self {
+        Self::Unavailable(failure)
+    }
 }
 
 impl From<String> for ImportError {
     fn from(message: String) -> Self {
-        Self::Unavailable(message)
+        Self::Unavailable(message.into())
     }
 }
 
@@ -118,7 +125,7 @@ fn copy_refused(table: &str) -> impl Fn(tokio_postgres::Error) -> ImportError + 
         if refused_the_rows(e.code()) {
             ImportError::BadRequest(detail)
         } else {
-            ImportError::Unavailable(detail)
+            Failure::new(detail, e).into()
         }
     }
 }
@@ -133,8 +140,8 @@ fn filter(window: Option<Window>) -> String {
     })
 }
 
-fn pg(e: tokio_postgres::Error) -> String {
-    schema::db_error_detail(&e)
+fn pg(e: tokio_postgres::Error) -> Failure {
+    Failure::new(schema::db_error_detail(&e), e)
 }
 
 /// What an export would carry, and the database's own bounds to choose from.
@@ -150,7 +157,7 @@ pub struct Estimate {
     pub empty: bool,
 }
 
-pub async fn estimate(client: &Client, window: Option<Window>) -> Result<Estimate, String> {
+pub async fn estimate(client: &Client, window: Option<Window>) -> Result<Estimate, Failure> {
     let rollup = window.map_or(String::new(), |w| {
         format!(
             " WHERE bucket >= date_trunc('hour', {}) AND bucket < {}",
@@ -509,7 +516,7 @@ where
 /// A loaded staging database made ready to serve: its sequence past the
 /// imported ids, its rollup covering everything, its older chunks compressed
 /// as the policy would have.
-pub async fn settle(client: &Client) -> Result<(), String> {
+pub async fn settle(client: &Client) -> Result<(), Failure> {
     client
         .batch_execute(
             "SELECT setval('public.events_id_seq', coalesce(max(id), 0) + 1, false) \
@@ -529,7 +536,9 @@ pub async fn settle(client: &Client) -> Result<(), String> {
         schema::rollup_status(client).await?,
         schema::RollupState::Incomplete
     ) {
-        return Err("the imported rollup does not cover the archive".into());
+        return Err("the imported rollup does not cover the archive"
+            .to_string()
+            .into());
     }
     Ok(())
 }

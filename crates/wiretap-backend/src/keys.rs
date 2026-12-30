@@ -17,6 +17,7 @@ use wslib_appliance_types::console::ConsoleIdentity;
 use wslib_auth::{Attempts, TooManyAttempts};
 
 use crate::db::Databases;
+use crate::failure::Failure;
 use crate::secrets;
 
 const META_SCHEMA: &str = r#"
@@ -247,8 +248,9 @@ impl KeyStore {
     pub async fn rotate_bootstrap_key(
         &self,
         file: Option<&Path>,
-    ) -> Result<Option<String>, String> {
-        let failed = |e| format!("admin key rotation failed: {e}");
+    ) -> Result<Option<String>, Failure> {
+        let failed =
+            |e: tokio_postgres::Error| Failure::new(format!("admin key rotation failed: {e}"), e);
         let outgoing = {
             let bootstrap = self.bootstrap.read().unwrap();
             if bootstrap.configured.is_none() {
@@ -597,7 +599,7 @@ pub(crate) mod tests {
     async fn with_no_admin_key_configured_there_is_none_to_rotate() {
         let store = KeyStore::new(crate::db::tests::unreachable_databases(false), None);
         assert!(!store.bootstrap_configured());
-        assert_eq!(store.rotate_bootstrap_key(None).await, Ok(None));
+        assert!(matches!(store.rotate_bootstrap_key(None).await, Ok(None)));
     }
 
     async fn current_bootstrap_keys(dbs: &Databases) -> i64 {
