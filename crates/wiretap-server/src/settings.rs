@@ -915,19 +915,9 @@ impl Env {
             state_dir: get("STATE_DIRECTORY"),
             runtime_dir: get("RUNTIME_DIRECTORY"),
             home: get("HOME"),
-            hostname: hostname(),
+            hostname: wslib_host::hostname(),
         }
     }
-}
-
-fn hostname() -> Option<String> {
-    let mut name = [0u8; 256];
-    // SAFETY: the length passed is the buffer's.
-    if unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) } != 0 {
-        return None;
-    }
-    let name = std::ffi::CStr::from_bytes_until_nul(&name).ok()?;
-    name.to_str().ok().map(str::to_owned)
 }
 
 /// `Pi-Bench.local` → `pi-bench`.
@@ -1285,7 +1275,7 @@ impl Settings {
         self.forward
             .as_ref()
             .map(|f| f.daemon_id.clone())
-            .or_else(|| hostname().as_deref().map(short_name))
+            .or_else(|| wslib_host::hostname().as_deref().map(short_name))
     }
 
     /// Each TCP listener a start opens: its name, host and port.
@@ -2080,7 +2070,7 @@ mod tests {
             id(Some("[forward]\nenable = true\ndaemon_id = \"rack-2\"\n")).as_deref(),
             Some("rack-2")
         );
-        assert_eq!(id(None), hostname().as_deref().map(short_name));
+        assert_eq!(id(None), wslib_host::hostname().as_deref().map(short_name));
     }
 
     #[test]

@@ -29,6 +29,7 @@ wslib-secret = { version = "0.1.7", registry = "wired-square" }
 wslib-telemetry = { version = "0.1.11", registry = "wired-square", default-features = false }
 wslib-service = { version = "0.2.1", registry = "wired-square" }
 wslib-file-atomic = { version = "0.2.0", registry = "wired-square" }
+wslib-host = { version = "0.1.6", registry = "wired-square" }
 wslib-auth = { version = "0.1.6", registry = "wired-square", default-features = false }
 wslib-appliance-types = { version = "0.1.7", registry = "wired-square", default-features = false }
 # The WireTAP codecs and types, shared with the desktop. Two members on
