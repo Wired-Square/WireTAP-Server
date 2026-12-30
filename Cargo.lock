@@ -2548,9 +2548,9 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "wslib-appliance-types"
-version = "0.1.7"
+version = "0.2.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "a7e052b28c62ff58edd6f36583817a9838c98636d357e2e937c562aaf5e572e3"
+checksum = "0b1a7155ac5e5b55fd9bb96284ac65072efc21d8fec5724684f9c8ebf7d84338"
 dependencies = [
  "chrono",
  "serde",
@@ -2748,15 +2748,13 @@ dependencies = [
 
 [[package]]
 name = "wslib-http-error"
-version = "0.1.2"
+version = "0.2.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "f66095c33dcc4873dad79999f4cdda489a750e92b6431d58d830c41f3afec69f"
+checksum = "385c3645e96ec78179fee3fa1d8da4eb044df766dc9df4f4c6b463fe33041385"
 dependencies = [
  "http",
  "serde",
  "serde_json",
- "tracing",
- "wslib-telemetry",
 ]
 
 [[package]]
