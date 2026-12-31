@@ -183,7 +183,8 @@ All notable changes to this project are documented here. Entries go under
 - **The gateway keeps a database's own error text out of its 5xx answers.** A
   503 or 500 now says what could not be done, as in `{"error":"could not query
   the database"}`, where it could name tables or hosts. The cause goes to the
-  gateway's log, as the `cause` field of the request's line. Statuses are
+  gateway's log, as the `cause` field of the request's line, without the
+  database's `DETAIL`, which can quote the row it refused. Statuses are
   unchanged, a query refused for what it asked still says why, and a database
   that is migrating or being imported still says so. A database password
   that was changed but not saved is answered as `could not save the new
