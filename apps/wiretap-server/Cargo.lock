@@ -206,7 +206,6 @@ dependencies = [
  "tower",
  "tower-layer",
  "tower-service",
- "tracing",
 ]
 
 [[package]]
@@ -225,7 +224,6 @@ dependencies = [
  "sync_wrapper",
  "tower-layer",
  "tower-service",
- "tracing",
 ]
 
 [[package]]
@@ -3238,9 +3236,9 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "wslib-appliance-auth"
-version = "0.3.0"
+version = "0.4.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "ce6eb6713359fc1b033ec9b9416ff9161059460b9cb274d41bd0922560060eaa"
+checksum = "a235e08ba5cc39184dc40ba33b630de1daee8fa38435cf3fb735b6681f5838d5"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -3249,7 +3247,6 @@ dependencies = [
  "subtle",
  "thiserror",
  "tokio",
- "tracing",
  "wslib-appliance-store",
  "wslib-appliance-types",
  "wslib-auth",
@@ -3261,23 +3258,22 @@ dependencies = [
 
 [[package]]
 name = "wslib-appliance-config"
-version = "0.3.0"
+version = "0.4.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "5a9713b07673d39321091ab143888a426c1c28c854724312af009f33db4879d0"
+checksum = "a7e58151fe98a653e4ae48a89b825ae6ec564f0382aa68f9bcd58dcb0985a180"
 dependencies = [
  "clap",
  "serde",
  "thiserror",
  "toml",
- "tracing",
  "wslib-http-scaffold",
 ]
 
 [[package]]
 name = "wslib-appliance-core"
-version = "0.4.0"
+version = "0.5.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "a51244a273f53ab9d3e23714ec00f8c702bb009ec1b7f6cca4cd05c12b08f777"
+checksum = "f96c4e30b2e58bc601b218190981ed87b201623051bd5e3ae2e475d855ee462d"
 dependencies = [
  "axum",
  "axum-server",
@@ -3294,8 +3290,6 @@ dependencies = [
  "tokio-util",
  "tower",
  "tower-http",
- "tracing",
- "tracing-subscriber",
  "uuid",
  "windows-sys 0.61.2",
  "wslib-appliance-auth",
@@ -3315,15 +3309,16 @@ dependencies = [
  "wslib-http-server",
  "wslib-secret",
  "wslib-service",
+ "wslib-tasks",
  "wslib-telemetry",
  "wslib-tls",
 ]
 
 [[package]]
 name = "wslib-appliance-https"
-version = "0.4.0"
+version = "0.5.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "6aae47edb496e8c0698df49021c06e4cc3d51b618e7a719d786c70fbd024f014"
+checksum = "0dda3a1c265193c51697059b92fc19f66dcda62fde5ef0d0e750d16d1017aadb"
 dependencies = [
  "axum",
  "chrono",
@@ -3331,7 +3326,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
- "tracing",
  "wslib-appliance-auth",
  "wslib-appliance-config",
  "wslib-appliance-core",
@@ -3344,15 +3338,14 @@ dependencies = [
 
 [[package]]
 name = "wslib-appliance-server"
-version = "0.4.0"
+version = "0.5.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "fede1c2ed5797e8f190a240b69ae2c1eae3a7f1683152fafd1d38048ea3dfb08"
+checksum = "b8ab049bf02fa2747889f0475d48758c1c01ce08e769d2f531f9d2509f59b172"
 dependencies = [
  "axum",
  "tempfile",
  "tokio",
  "tokio-util",
- "tracing",
  "wslib-appliance-config",
  "wslib-appliance-core",
  "wslib-appliance-store",
@@ -3631,10 +3624,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "wslib-telemetry"
-version = "0.1.11"
+name = "wslib-tasks"
+version = "0.3.1"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "7de956d5dd8d84bc837eb85679ff3e1da3ef619123dea717541cb7ed242a0786"
+checksum = "54aec764ac64ee7f425288d692356bdfba508d40f31fad173fd5031c6fe13d23"
+dependencies = [
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "wslib-telemetry"
+version = "0.1.12"
+source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
+checksum = "01449331f995b195e5e748383f8c1f2908a66d59d74abc2ca2e82d91bc88bb11"
 dependencies = [
  "chrono",
  "serde",

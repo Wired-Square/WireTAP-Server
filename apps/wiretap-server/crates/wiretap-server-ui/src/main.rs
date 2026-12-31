@@ -14,24 +14,26 @@ mod routes;
 mod tests;
 
 use std::collections::BTreeMap;
+use std::error::Error;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Parser;
 use wslib_appliance_config::{ApplianceArgs, Resolver, ServingArgs};
-use wslib_appliance_server::{AppSocket, Logs, Mount};
+use wslib_appliance_server::{AppSocket, Logs, Mount, Notice, Severity};
 use wslib_appliance_store::Store;
 use wslib_appliance_types::Branding;
 use wslib_appliance_types::branding::ThemeTokens;
 use wslib_error::Chain;
-use wslib_telemetry::Telemetry;
+use wslib_telemetry::{Telemetry, foreign_error};
 
 use crate::daemon::Daemon;
 use crate::gateway::Gateway;
 
 const NAME: &str = "wiretap-server-ui";
 const ENV_PREFIX: &str = "WIRETAP_SERVER_UI";
+const LOGGED: &[&str] = &["wiretap_server_ui"];
 const VERSION: &str = concat!(env!("WIRETAP_VERSION"), " (", env!("WSLIB_BUILD_ID"), ")");
 const KEEP_AUDIT: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 const LOGO: &[u8] =
@@ -64,9 +66,9 @@ struct Args {
 fn main() -> ExitCode {
     let args = Args::parse();
     install_crypto_provider();
-    let logs = wslib_appliance_server::logs(&["wiretap_server_ui"]);
+    let logs = wslib_appliance_server::logs(LOGGED);
     logs.feed(Telemetry::new("info").journald()).init();
-    match wslib_appliance_server::daemon(NAME).run(|stop| run(args, logs, stop)) {
+    match wslib_appliance_server::daemon(NAME, log_notice).run(|stop| run(args, logs, stop)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
             eprintln!("{NAME}: {}", Chain::new(&failure));
@@ -75,14 +77,31 @@ fn main() -> ExitCode {
     }
 }
 
+fn log_notice(notice: Notice) {
+    log_told(notice.severity(), &notice);
+}
+
+fn log_told(severity: Severity, told: &dyn Error) {
+    let cause = told.source().map(|cause| foreign_error(&Chain::new(cause)));
+    match severity {
+        Severity::Error => tracing::error!(cause, "{told}"),
+        Severity::Warning => tracing::warn!(cause, "{told}"),
+        Severity::Info => tracing::info!(cause, "{told}"),
+    }
+}
+
 async fn run(
     args: Args,
     logs: Logs,
     stop: impl Future<Output = ()>,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let bootstrap = Resolver::new(NAME, ENV_PREFIX)
+) -> Result<(), Box<dyn Error + Send + Sync>> {
+    let (bootstrap, warnings) = Resolver::new(NAME, ENV_PREFIX)
         .serving(&args.serving)
-        .resolve(&args.appliance)?;
+        .resolve(&args.appliance);
+    for warning in &warnings {
+        log_told(warning.severity(), warning);
+    }
+    let bootstrap = bootstrap?;
     let daemon = Daemon::new(args.daemon_socket);
     let gateway = args.gateway_socket.map(Gateway::new);
     tracing::info!(
@@ -96,6 +115,9 @@ async fn run(
     let branding = branding(gateway.is_some());
     let mounts = api(daemon, gateway);
     let store = Store::open(&bootstrap.db, None).await?;
+    for file in store.unrestricted() {
+        log_told(Severity::Warning, file);
+    }
     let sweep = |stop| {
         wslib_appliance_server::spawn_sweeper(
             store.clone(),
@@ -104,13 +126,19 @@ async fn run(
             KEEP_AUDIT,
             stop,
             |_store, _at| async {},
+            |event| log_told(event.severity(), &event),
         )
     };
 
     let (sweeping, served) = match &bootstrap.proxied {
         Some(console) => {
-            let server =
-                wslib_appliance_server::Server::new(store.clone(), branding, VERSION, logs);
+            let server = wslib_appliance_server::Server::new(
+                store.clone(),
+                branding,
+                VERSION,
+                logs,
+                log_notice,
+            );
             let sweeping = sweep(server.shutdown());
             let mut socket = AppSocket::new(console.app_socket.clone(), console.console_uid);
             if let Some(hooks) = &console.hooks_socket {
@@ -133,7 +161,13 @@ async fn run(
                 };
                 tracing::warn!(socket = %bootstrap.socket.display(), "no accounts yet: {how}");
             }
-            let server = wslib_appliance_https::Server::new(store.clone(), branding, VERSION, logs);
+            let server = wslib_appliance_https::Server::new(
+                store.clone(),
+                branding,
+                VERSION,
+                logs,
+                log_notice,
+            );
             let sweeping = sweep(server.shutdown());
             let server = server.logo(LOGO, "image/svg+xml").ui(bootstrap.ui.clone());
             let served = mounts
