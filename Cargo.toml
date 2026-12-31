@@ -27,7 +27,7 @@ wslib-build-id = { version = "0.1", registry = "wired-square" }
 wslib-error = { version = "0.1.0", registry = "wired-square" }
 wslib-http-error = { version = "0.2.0", registry = "wired-square" }
 wslib-secret = { version = "0.1.7", registry = "wired-square" }
-wslib-telemetry = { version = "0.1.11", registry = "wired-square", default-features = false }
+wslib-telemetry = { version = "0.1.12", registry = "wired-square", default-features = false }
 wslib-service = { version = "0.3.0", registry = "wired-square" }
 wslib-file-atomic = { version = "0.2.0", registry = "wired-square" }
 wslib-host = { version = "0.1.6", registry = "wired-square" }

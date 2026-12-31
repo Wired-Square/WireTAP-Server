@@ -10,13 +10,14 @@ use axum::{Json, Router};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::net::UnixListener;
+use wslib_appliance_server::Notice;
 use wslib_appliance_server::testing::{Harness, body_json, console};
 use wslib_appliance_types::Role;
 
 use crate::daemon::Daemon;
 use crate::gateway::Gateway;
 use crate::routes::routes;
-use crate::{api, install_crypto_provider};
+use crate::{LOGGED, api, install_crypto_provider, log_notice};
 
 /// What the fake daemon answers. An accepted change is taken up only after
 /// `applying` more status reads, as a restart would leave it.
@@ -316,6 +317,36 @@ async fn served_self_an_account_with_totp_reaches_capture_after_its_code() {
     let session = Harness::session_from(&signed_in).expect("a session");
     let read = app.get("/api/capture/status").cookie(&session);
     assert_eq!(read.send().await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_notice_reaches_the_logs_screen_with_its_cause() {
+    let raise = || async {
+        log_notice(Notice::BundleUnreadable {
+            path: "index.html".into(),
+            source: std::io::Error::other("http://admin:hunter2@disk is full"),
+        });
+    };
+    install_crypto_provider();
+    let app = Harness::builder()
+        .logs(LOGGED)
+        .api(Router::new().route("/raise", get(raise)))
+        .build()
+        .await;
+    app.get("/api/raise").send().await;
+
+    let admin = console("a", Role::Admin);
+    let logs = app.get("/api/logs").from_console(&admin).send().await;
+    let logged = &body_json(logs).await["records"][0];
+    assert_eq!(logged["level"], "warn");
+    assert_eq!(
+        logged["message"],
+        "could not read index.html, so the page answers 404"
+    );
+    assert_eq!(
+        logged["fields"],
+        json!([["cause", "http://redacted@disk is full"]])
+    );
 }
 
 /// A gateway that answers every `/v1/…` with what reached it, and `/healthz`

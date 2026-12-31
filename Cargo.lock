@@ -2846,9 +2846,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-telemetry"
-version = "0.1.11"
+version = "0.1.12"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "7de956d5dd8d84bc837eb85679ff3e1da3ef619123dea717541cb7ed242a0786"
+checksum = "01449331f995b195e5e748383f8c1f2908a66d59d74abc2ca2e82d91bc88bb11"
 dependencies = [
  "chrono",
  "serde",
