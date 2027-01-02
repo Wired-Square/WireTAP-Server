@@ -191,7 +191,7 @@ fn api(daemon: Daemon, gateway: Option<Gateway>) -> Vec<Mount> {
 }
 
 fn install_crypto_provider() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 }
 
 fn branding(with_gateway: bool) -> Branding {

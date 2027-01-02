@@ -55,6 +55,9 @@ All notable changes to this project are documented here. Entries go under
 
 ### Changed
 
+- **The server app's TLS runs on aws-lc-rs** instead of ring, whose rustls
+  provider is being deprecated. TLS 1.3 clients that offer the post-quantum
+  X25519MLKEM768 key exchange now get it.
 - **GVRET is off by default.** The daemon always served it; now it is turned on
   by `[gvret] enable = true`, `--gvret-enable`, or the web UI's "Serve GVRET"
   under Capture, Settings. **After upgrading, SavvyCAN and the WireTAP desktop
