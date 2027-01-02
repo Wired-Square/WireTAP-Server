@@ -21,7 +21,7 @@ use hyper::body::Incoming;
 use hyper_util::rt::TokioIo;
 use serde_json::json;
 use tokio::net::UnixStream;
-use wslib_appliance_server::{
+use wslib_appliance_proxied::{
     About, ApplianceState, Identity, Mount, ProductAbout, Uncompressed, Viewer,
 };
 use wslib_appliance_store::Store;

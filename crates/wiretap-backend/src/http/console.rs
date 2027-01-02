@@ -13,7 +13,7 @@ use axum::serve::IncomingStream;
 use tokio::net::UnixListener;
 use wslib_appliance_types::console::{ConsoleIdentity, IDENTITY_HEADER};
 use wslib_appliance_types::Role as ConsoleRole;
-pub use wslib_auth::REAUTHENTICATION_WINDOW;
+pub use wslib_auth_session::REAUTHENTICATION_WINDOW;
 
 use crate::keys::Role;
 

@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use tokio_postgres::Row;
 use wiretap_model::{blob_sha1, blob_sha1_hex};
 use wslib_error::Chain;
-use wslib_wiretap_gateway::{
+use wslib_wiretap_gateway_api::{
     AssignCatalogue, CatalogueFinding, Daemon, DaemonDevice, DaemonList, Provenance,
     RefusedCatalogue, StoredCatalogue, UnassignParams,
 };
@@ -224,7 +224,7 @@ impl Catalogs {
         &self,
         request: &AssignCatalogue,
         assigned_by: &str,
-    ) -> Result<wslib_wiretap_gateway::Assignment, AssignError> {
+    ) -> Result<wslib_wiretap_gateway_api::Assignment, AssignError> {
         let AssignCatalogue {
             daemon_id,
             interface,
@@ -280,7 +280,7 @@ impl Catalogs {
         if changed {
             self.sessions.reassign(daemon_id, interface).await;
         }
-        Ok(wslib_wiretap_gateway::Assignment {
+        Ok(wslib_wiretap_gateway_api::Assignment {
             blob_sha: blob_sha1_hex(&sha),
             name: Some(name),
             assigned_at_us: row.get::<_, DateTime<Utc>>(0).timestamp_micros(),
@@ -397,7 +397,7 @@ fn daemon_device(row: &Row) -> DaemonDevice {
     };
     let text = |i: usize| row.get::<_, Option<String>>(i);
     let sha = |i: usize| row.get::<_, Option<Vec<u8>>>(i).map(hex::encode);
-    let assignment = sha(5).map(|blob_sha| wslib_wiretap_gateway::Assignment {
+    let assignment = sha(5).map(|blob_sha| wslib_wiretap_gateway_api::Assignment {
         blob_sha,
         name: text(8).as_deref().and_then(catalogue_name),
         assigned_at_us: micros(6).unwrap_or_default(),
@@ -407,7 +407,7 @@ fn daemon_device(row: &Row) -> DaemonDevice {
     let refused = sha(14)
         .zip(text(15))
         .map(|(blob_sha, reason)| RefusedCatalogue { blob_sha, reason });
-    let active = text(10).map(|source| wslib_wiretap_gateway::ActiveCatalogue {
+    let active = text(10).map(|source| wslib_wiretap_gateway_api::ActiveCatalogue {
         source,
         blob_sha: sha(11),
         name: text(13).as_deref().and_then(catalogue_name),

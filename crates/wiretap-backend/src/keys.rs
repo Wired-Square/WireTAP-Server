@@ -14,7 +14,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio::sync::RwLock;
 use wslib_appliance_types::console::ConsoleIdentity;
-use wslib_auth::{Attempts, TooManyAttempts};
+use wslib_auth_session::{Attempts, TooManyAttempts};
 
 use crate::db::Databases;
 use crate::failure::Failure;

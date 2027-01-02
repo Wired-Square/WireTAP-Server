@@ -21,7 +21,7 @@ tokio = { workspace = true, features = ["macros", "net", "time"] }
 tracing = { workspace = true }
 wslib-appliance-config = { workspace = true }
 wslib-appliance-https = { workspace = true }
-wslib-appliance-server = { workspace = true }
+wslib-appliance-proxied = { workspace = true }
 wslib-appliance-store = { workspace = true }
 wslib-appliance-types = { workspace = true }
 wslib-error = { workspace = true }
@@ -34,5 +34,5 @@ wslib-build-id = { workspace = true }
 [dev-dependencies]
 tempfile = { workspace = true }
 wslib-appliance-https = { workspace = true, features = ["testing"] }
-wslib-appliance-server = { workspace = true, features = ["testing"] }
+wslib-appliance-proxied = { workspace = true, features = ["testing"] }
 wslib-auth-totp = { workspace = true }

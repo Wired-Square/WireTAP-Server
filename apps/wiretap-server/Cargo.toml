@@ -14,9 +14,9 @@ repository = "https://github.com/Wired-Square/WireTAP-Server"
 
 [workspace.dependencies]
 wslib-appliance-config = { version = "0.4.0", registry = "wired-square" }
-wslib-appliance-https = { version = "0.5.0", registry = "wired-square" }
-wslib-appliance-server = { version = "0.5.0", registry = "wired-square" }
-wslib-appliance-store = { version = "0.3.0", registry = "wired-square" }
+wslib-appliance-https = { version = "0.5.1", registry = "wired-square" }
+wslib-appliance-proxied = { version = "0.1.0", registry = "wired-square" }
+wslib-appliance-store = { version = "0.3.1", registry = "wired-square" }
 wslib-appliance-types = { version = "0.2.0", registry = "wired-square" }
 
 axum = { version = "0.8.7", default-features = false }

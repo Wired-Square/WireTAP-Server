@@ -55,6 +55,11 @@ All notable changes to this project are documented here. Entries go under
 
 ### Changed
 
+- **Three wslib crates are taken under their new names**, with no change in
+  behaviour: `wslib-auth-session` (was `wslib-auth`),
+  `wslib-wiretap-gateway-api` (was `wslib-wiretap-gateway`) and
+  `wslib-appliance-proxied` (was `wslib-appliance-server`), each 0.1.0. CI
+  takes `wslib-appliance-xtask` 0.2.17.
 - **The server app's TLS runs on aws-lc-rs** instead of ring, whose rustls
   provider is being deprecated. TLS 1.3 clients that offer the post-quantum
   X25519MLKEM768 key exchange now get it.

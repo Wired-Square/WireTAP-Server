@@ -3263,7 +3263,7 @@ dependencies = [
  "tracing",
  "wslib-appliance-config",
  "wslib-appliance-https",
- "wslib-appliance-server",
+ "wslib-appliance-proxied",
  "wslib-appliance-store",
  "wslib-appliance-types",
  "wslib-auth-totp",
@@ -3286,9 +3286,9 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "wslib-appliance-auth"
-version = "0.4.0"
+version = "0.4.1"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "a235e08ba5cc39184dc40ba33b630de1daee8fa38435cf3fb735b6681f5838d5"
+checksum = "0a956a445d7d1e5475480346e37cc8d1461e4f8b4ce6eeae5f4be610ebbddfcd"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -3299,9 +3299,9 @@ dependencies = [
  "tokio",
  "wslib-appliance-store",
  "wslib-appliance-types",
- "wslib-auth",
  "wslib-auth-passkey",
  "wslib-auth-password",
+ "wslib-auth-session",
  "wslib-auth-totp",
  "wslib-secret",
 ]
@@ -3321,9 +3321,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-appliance-core"
-version = "0.5.0"
+version = "0.5.1"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "f96c4e30b2e58bc601b218190981ed87b201623051bd5e3ae2e475d855ee462d"
+checksum = "f0054b10d5c18bfe6b700415b0ffd26e4161914618c235e2e44616d1bb4fccf3"
 dependencies = [
  "axum",
  "axum-server",
@@ -3346,8 +3346,8 @@ dependencies = [
  "wslib-appliance-config",
  "wslib-appliance-store",
  "wslib-appliance-types",
- "wslib-auth",
  "wslib-auth-passkey",
+ "wslib-auth-session",
  "wslib-crypto",
  "wslib-crypto-x509",
  "wslib-error",
@@ -3366,9 +3366,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-appliance-https"
-version = "0.5.0"
+version = "0.5.1"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "0dda3a1c265193c51697059b92fc19f66dcda62fde5ef0d0e750d16d1017aadb"
+checksum = "3255a11ac5cdfce71b161f63e7e6c1a2367cacbde4555a230bf54e17df0bb0b9"
 dependencies = [
  "axum",
  "chrono",
@@ -3381,16 +3381,15 @@ dependencies = [
  "wslib-appliance-core",
  "wslib-appliance-store",
  "wslib-appliance-types",
- "wslib-auth",
  "wslib-http-server",
  "wslib-secret",
 ]
 
 [[package]]
-name = "wslib-appliance-server"
-version = "0.5.0"
+name = "wslib-appliance-proxied"
+version = "0.1.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "b8ab049bf02fa2747889f0475d48758c1c01ce08e769d2f531f9d2509f59b172"
+checksum = "f026b8d8ee59255bd7bcfc4ba40b1b20813e61e689978b371de741b82bac3bad"
 dependencies = [
  "axum",
  "tempfile",
@@ -3405,9 +3404,9 @@ dependencies = [
 
 [[package]]
 name = "wslib-appliance-store"
-version = "0.3.0"
+version = "0.3.1"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "628ac7e5d3f5a09d2481de42e5fd593c95173ec905cdb6145a850fa9828b9610"
+checksum = "a5d05a10fedb784671b12d900cbb48e8b2fbb834bbe8828f9f7818447d97a4bb"
 dependencies = [
  "chrono",
  "serde",
@@ -3417,7 +3416,7 @@ dependencies = [
  "tokio",
  "uuid",
  "wslib-appliance-types",
- "wslib-auth",
+ "wslib-auth-session",
  "wslib-db-sqlite",
  "wslib-secret",
 ]
@@ -3437,21 +3436,6 @@ dependencies = [
  "wslib-http-error",
  "wslib-secret",
  "wslib-telemetry",
-]
-
-[[package]]
-name = "wslib-auth"
-version = "0.1.6"
-source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "a53264bdf38f7458862f9a530cc5032a3d2f1e595585edd201423a876a0728bb"
-dependencies = [
- "base64 0.23.1",
- "chrono",
- "getrandom 0.3.4",
- "http",
- "sha2",
- "sqlx",
- "subtle",
 ]
 
 [[package]]
@@ -3476,6 +3460,21 @@ source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
 checksum = "85ea5705b08cec63f9984318d1f47bea9c14be98bdf29f49d517fe983df03892"
 dependencies = [
  "argon2",
+]
+
+[[package]]
+name = "wslib-auth-session"
+version = "0.1.0"
+source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
+checksum = "a32a934036658c423df97af76803987aa31f9dfa262a072e7e63546632d43781"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "getrandom 0.3.4",
+ "http",
+ "sha2",
+ "sqlx",
+ "subtle",
 ]
 
 [[package]]

@@ -10,8 +10,8 @@ use axum::{Json, Router};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::net::UnixListener;
-use wslib_appliance_server::Notice;
-use wslib_appliance_server::testing::{Harness, body_json, console};
+use wslib_appliance_proxied::Notice;
+use wslib_appliance_proxied::testing::{Harness, body_json, console};
 use wslib_appliance_types::Role;
 
 use crate::daemon::Daemon;

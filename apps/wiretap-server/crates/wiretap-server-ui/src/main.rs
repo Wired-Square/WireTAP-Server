@@ -3,7 +3,7 @@
 //!
 //! One binary, two backends, picked at start as the chassis picks: with
 //! `WIRETAP_SERVER_UI_APP_SOCKET` and `_CONSOLE_UID` set it serves behind an
-//! ApplianceOS console (`wslib-appliance-server`), and without them its own
+//! ApplianceOS console (`wslib-appliance-proxied`), and without them its own
 //! HTTPS and accounts (`wslib-appliance-https`). Given a gateway's socket, it
 //! also serves that gateway's API.
 
@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use clap::Parser;
 use wslib_appliance_config::{ApplianceArgs, Resolver, ServingArgs};
-use wslib_appliance_server::{AppSocket, Logs, Mount, Notice, Severity};
+use wslib_appliance_proxied::{AppSocket, Logs, Mount, Notice, Severity};
 use wslib_appliance_store::Store;
 use wslib_appliance_types::Branding;
 use wslib_appliance_types::branding::ThemeTokens;
@@ -66,9 +66,9 @@ struct Args {
 fn main() -> ExitCode {
     let args = Args::parse();
     install_crypto_provider();
-    let logs = wslib_appliance_server::logs(LOGGED);
+    let logs = wslib_appliance_proxied::logs(LOGGED);
     logs.feed(Telemetry::new("info").journald()).init();
-    match wslib_appliance_server::daemon(NAME, log_notice).run(|stop| run(args, logs, stop)) {
+    match wslib_appliance_proxied::daemon(NAME, log_notice).run(|stop| run(args, logs, stop)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
             eprintln!("{NAME}: {}", Chain::new(&failure));
@@ -119,7 +119,7 @@ async fn run(
         log_told(Severity::Warning, file);
     }
     let sweep = |stop| {
-        wslib_appliance_server::spawn_sweeper(
+        wslib_appliance_proxied::spawn_sweeper(
             store.clone(),
             (),
             Duration::from_secs(60 * 60),
@@ -132,7 +132,7 @@ async fn run(
 
     let (sweeping, served) = match &bootstrap.proxied {
         Some(console) => {
-            let server = wslib_appliance_server::Server::new(
+            let server = wslib_appliance_proxied::Server::new(
                 store.clone(),
                 branding,
                 VERSION,
