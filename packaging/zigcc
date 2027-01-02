@@ -15,6 +15,9 @@
 # `--target=<rust triple>` (`UnknownOperatingSystem`), and it spells a target
 # without the vendor field — so that argument is dropped and re-passed in zig's
 # own spelling, which is also how the target is discovered.
+#
+# zig also turns UBSan on for unoptimised C, which aws-lc's jitterentropy has to
+# be, and only zig's own linker supplies the runtime: `rust-lld` does not.
 
 zig_target=
 
@@ -38,4 +41,4 @@ if [ -z "$zig_target" ]; then
     exit 1
 fi
 
-exec zig cc -target "$zig_target" "$@"
+exec zig cc -target "$zig_target" -fno-sanitize=undefined "$@"
