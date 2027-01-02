@@ -31,13 +31,13 @@ wslib-telemetry = { version = "0.1.12", registry = "wired-square", default-featu
 wslib-service = { version = "0.3.0", registry = "wired-square" }
 wslib-file-atomic = { version = "0.2.0", registry = "wired-square" }
 wslib-host = { version = "0.1.6", registry = "wired-square" }
-wslib-auth = { version = "0.1.6", registry = "wired-square", default-features = false }
+wslib-auth-session = { version = "0.1.0", registry = "wired-square", default-features = false }
 wslib-appliance-types = { version = "0.2.0", registry = "wired-square", default-features = false }
 # The WireTAP codecs and types, shared with the desktop. Two members on
 # different versions of one would be two protocols on one link.
 wslib-wiretap-protocol = { version = "0.3.0", registry = "wired-square" }
 wslib-wiretap-catalogue = { version = "0.6.3", registry = "wired-square" }
-wslib-wiretap-gateway = { version = "0.3.0", registry = "wired-square" }
+wslib-wiretap-gateway-api = { version = "0.1.0", registry = "wired-square" }
 wslib-can = { version = "0.2.0", registry = "wired-square" }
 wslib-can-gvret = { version = "0.2.0", registry = "wired-square" }
 wslib-can-socketcan = { version = "0.2.1", registry = "wired-square" }

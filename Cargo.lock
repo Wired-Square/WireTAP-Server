@@ -2478,7 +2478,7 @@ dependencies = [
  "tracing",
  "wiretap-model",
  "wslib-appliance-types",
- "wslib-auth",
+ "wslib-auth-session",
  "wslib-build-id",
  "wslib-can",
  "wslib-error",
@@ -2487,7 +2487,7 @@ dependencies = [
  "wslib-secret",
  "wslib-telemetry",
  "wslib-wiretap-catalogue",
- "wslib-wiretap-gateway",
+ "wslib-wiretap-gateway-api",
  "wslib-wiretap-protocol",
 ]
 
@@ -2520,7 +2520,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "wiretap-model",
- "wslib-auth",
+ "wslib-auth-session",
  "wslib-backoff",
  "wslib-build-id",
  "wslib-can",
@@ -2565,10 +2565,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "wslib-auth"
-version = "0.1.6"
+name = "wslib-auth-passkey"
+version = "0.1.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "a53264bdf38f7458862f9a530cc5032a3d2f1e595585edd201423a876a0728bb"
+checksum = "7cf6226c1a32e8b24217af7780feff93a70fe7daeb02cdb99a380f205a2111c9"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "wslib-auth-session"
+version = "0.1.0"
+source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
+checksum = "a32a934036658c423df97af76803987aa31f9dfa262a072e7e63546632d43781"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -2576,15 +2585,6 @@ dependencies = [
  "http",
  "sha2 0.10.9",
  "subtle",
-]
-
-[[package]]
-name = "wslib-auth-passkey"
-version = "0.1.0"
-source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "7cf6226c1a32e8b24217af7780feff93a70fe7daeb02cdb99a380f205a2111c9"
-dependencies = [
- "serde",
 ]
 
 [[package]]
@@ -2893,10 +2893,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "wslib-wiretap-gateway"
-version = "0.3.0"
+name = "wslib-wiretap-gateway-api"
+version = "0.1.0"
 source = "sparse+https://forge.wiredsquare.com/api/packages/wired-square/cargo/"
-checksum = "ebe9402b60f40201bceb9e28c6615e0a89c19c265138a9906936af1801302833"
+checksum = "94b6513f7d359766fabafdaba330135e7c6d79fa99205d18959283e61ec041ea"
 dependencies = [
  "serde",
  "wslib-wiretap-protocol",

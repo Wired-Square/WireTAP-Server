@@ -21,7 +21,7 @@ wslib-error.workspace = true
 wslib-http-error.workspace = true
 wslib-secret.workspace = true
 wslib-file-atomic.workspace = true
-wslib-auth.workspace = true
+wslib-auth-session.workspace = true
 # The console's `Appliance-Identity`, read as the chassis writes it.
 wslib-appliance-types.workspace = true
 # The ingest codec.
@@ -31,7 +31,7 @@ wslib-can.workspace = true
 # What the daemon checks a catalogue with, so an assignment the gateway takes
 # is one every daemon can frame with.
 wslib-wiretap-catalogue.workspace = true
-wslib-wiretap-gateway.workspace = true
+wslib-wiretap-gateway-api.workspace = true
 axum.workspace = true
 # `wiretap-backend rotate` asks the running gateway, over its own listener.
 http-body-util.workspace = true

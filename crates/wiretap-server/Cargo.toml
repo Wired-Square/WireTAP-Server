@@ -21,7 +21,7 @@ wslib-error.workspace = true
 wslib-secret = { workspace = true, features = ["serde"] }
 wslib-file-atomic.workspace = true
 wslib-host.workspace = true
-wslib-auth.workspace = true
+wslib-auth-session.workspace = true
 # The ingest and test-pattern codecs and the raw serial tap.
 wslib-wiretap-protocol.workspace = true
 # The GVRET codec. No frame type crosses the boundary: the codecs take scalars

@@ -15,7 +15,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use hyper::Method;
 use serde_json::{Map, Value, json};
-use wslib_appliance_server::{About, Admin, ApplianceState, Mount, ProductAbout, Viewer, audit};
+use wslib_appliance_proxied::{About, Admin, ApplianceState, Mount, ProductAbout, Viewer, audit};
 use wslib_appliance_store::Store;
 use wslib_appliance_types::Availability;
 use wslib_appliance_types::about::Subsystem;

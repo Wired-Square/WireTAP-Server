@@ -25,7 +25,7 @@ use serde_json::json;
 use wslib_error::Chain;
 use wslib_http_error::ApiError;
 use wslib_telemetry::{foreign_error, LogLevel, LogRecord, LogSnapshot};
-use wslib_wiretap_gateway::{
+use wslib_wiretap_gateway_api::{
     AssignCatalogue, AssignedCatalogue, AssignmentConflict, CatalogueRejected, DaemonList,
     StoredCatalogue, UnassignParams,
 };
@@ -1634,7 +1634,7 @@ mod tests {
     use std::collections::HashMap;
     use std::time::Instant;
     use wslib_can::CanFrame;
-    use wslib_wiretap_gateway::ErrorBody;
+    use wslib_wiretap_gateway_api::ErrorBody;
     use wslib_wiretap_protocol::import;
     use wslib_wiretap_protocol::ingest::RecordFields;
 

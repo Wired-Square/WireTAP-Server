@@ -24,7 +24,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tracing::{info, warn};
 use wiretap_model::Sample;
-use wslib_auth::Attempts;
+use wslib_auth_session::Attempts;
 use wslib_secret::Secret;
 use wslib_wiretap_protocol::ingest::{
     self as proto, Action, CloseReason, IncomingBatch, ServerConfig, ServerSession, ShortBatch,

@@ -31,7 +31,7 @@ One binary, chosen at start the chassis's way:
   or a code or a passkey while their TOTP is on. A password reset, by an
   administrator or over the control socket, clears the account's second
   factors.
-- **Behind an ApplianceOS console** (`wslib-appliance-server`): set
+- **Behind an ApplianceOS console** (`wslib-appliance-proxied`): set
   `WIRETAP_SERVER_UI_APP_SOCKET` and `WIRETAP_SERVER_UI_CONSOLE_UID`, and it
   serves on that Unix socket under `WIRETAP_SERVER_UI_BASE_PATH` (for an app,
   `/apps/<name>/`) to whoever the console's `Appliance-Identity` header names.

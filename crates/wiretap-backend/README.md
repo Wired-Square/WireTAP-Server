@@ -286,7 +286,7 @@ half compressed) exported in 0.7 s to a 7.5 MB archive, and imported as new in
 A capture daemon names itself and its devices in a v3 `HELLO`, and the gateway
 can assign each serial line a catalogue to frame with (see
 [docs/ingest-protocol.md](../../docs/ingest-protocol.md)). The admin role
-manages it over HTTP, with `wslib-wiretap-gateway`'s types; a SHA is the
+manages it over HTTP, with `wslib-wiretap-gateway-api`'s types; a SHA is the
 catalogue's Git blob SHA-1 as 40 hex characters, and times are epoch µs.
 
 | endpoint | body | answers |
